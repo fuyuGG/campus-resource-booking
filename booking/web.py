@@ -195,10 +195,18 @@ def change(key,action):
         raise RuleError("Confirm the booking cancellation first.", 400)
     if action=="delete" and f.get("confirm")!="yes":
         raise RuleError("Confirm that this future booking was created in error.",400)
-    op.change(g.user["id"],key,f.get("version"),action,f.get("target"))
-    flash({"cancel":"Booking cancelled.","reschedule":"Booking rescheduled.","complete":"Completion recorded.",
-           "delete":"Erroneous booking deleted. The audit record was retained."}[action])
     filters = {name: request.args[name] for name in ("q","resource","date","template","status","page") if request.args.get(name)}
+    try:
+        op.change(g.user["id"],key,f.get("version"),action,f.get("target"))
+    except RuleError as error:
+        if action != "restore" or error.status != 409:
+            raise
+        message = "The original slot is full. The booking remains cancelled." if isinstance(error, op.SlotFull) else str(error)
+        flash(f"Booking #{key}: {message}", "error-toast")
+    else:
+        flash({"cancel":"Booking cancelled.","reschedule":"Booking rescheduled.","complete":"Completion recorded.",
+               "restore":f"Booking #{key} restored to its original slot.",
+               "delete":"Erroneous booking deleted. The audit record was retained."}[action])
     return redirect(url_for(".bookings", **filters))
 
 

@@ -120,6 +120,50 @@ class ReviewTests(unittest.TestCase):
         after = report(1,"2026-12-02","2026-12-02",resource="5",upcoming=True)
         self.assertEqual((after["totals"]["valid"],after["totals"]["cancelled"]),(0,1))
 
+    def test_restore_on_full_slot_then_after_a_place_opens(self):
+        csrf = self.login()
+        slot = one("""SELECT id FROM resource_slots WHERE resource_id=5
+                   AND slot_date='2026-12-02' AND time_slot_id=2""")[0]
+        op.edit_slot(1,slot,1,1,None)
+        key = op.book(2,slot,"Coursework")
+        op.change(2,key,1,"cancel")
+        before = dict(one("SELECT * FROM bookings WHERE id=?", (key,)))
+        other = op.book(3,slot,"Other")
+        url = f"/bookings/{key}/restore?resource=5&status=CANCELLED"
+        response = self.client.post(url,data=dict(csrf=csrf,version=2),follow_redirects=True)
+        self.assertEqual(response.request.args["status"],"CANCELLED")
+        self.assertIn(b'role="alert"', response.data)
+        self.assertIn(b"The original slot is full",response.data)
+        self.assertEqual(dict(one("SELECT * FROM bookings WHERE id=?", (key,))),before)
+        op.change(3,other,1,"cancel")
+        with self.assertRaises(RuleError) as denied:
+            op.change(2,key,2,"restore")
+        self.assertEqual(denied.exception.status,403)
+        result = self.client.post(url,data=dict(csrf=csrf,version=2),follow_redirects=True)
+        self.assertIn(b"restored to its original slot",result.data)
+        b = one("SELECT * FROM bookings WHERE id=?", (key,))
+        self.assertEqual((b["status_code"],b["version"],b["cancelled_at_utc"]),("BOOKED",3,None))
+        for field in ("id","user_id","resource_slot_id","created_at_utc","created_by_user_id","reason_code","programme_id_at_booking"):
+            self.assertEqual(b[field],before[field])
+        self.assertEqual(one("SELECT used FROM slot_details WHERE id=?",(slot,))[0],1)
+        with self.assertRaises(RuleError):
+            op.change(1,key,2,"restore")
+        self.assertEqual(one("""SELECT count(*) FROM audit_events WHERE action='RESTORE'
+                              AND target_type='booking' AND target_id=? AND actor_user_id=1""",(key,))[0],1)
+
+    def test_restore_rechecks_teaching_and_start_time(self):
+        slot = one("""SELECT id FROM resource_slots WHERE resource_id=5
+                   AND slot_date='2026-12-02' AND time_slot_id=1""")[0]
+        key = op.book(2,slot,"Other")
+        op.change(2,key,1,"cancel")
+        op.edit_slot(1,slot,4,1,1)
+        with self.assertRaisesRegex(RuleError,"Teaching allocated"):
+            op.change(1,key,2,"restore")
+        op.edit_slot(1,slot,4,1,None)
+        self.clock += timedelta(days=1)
+        with self.assertRaisesRegex(RuleError,"In progress"):
+            op.change(1,key,2,"restore")
+
     def test_existing_install_upgrade_keeps_user_edits_and_links(self):
         with tempfile.TemporaryDirectory() as folder:
             cfg = {**self.config,"DATABASE":folder+"/legacy.db"}

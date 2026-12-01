@@ -140,12 +140,18 @@ def edit_slot(actor_id, key, capacity, is_open, course_id):
         audit(actor, "EDIT", "slot", key)
 
 
+class SlotFull(RuleError):
+    pass
+
+
 def check_place(slot_id, uid):
     s = lookup("slot_details", slot_id)
     if one("""SELECT 1 FROM bookings WHERE user_id=? AND resource_slot_id=?
            AND status_code IN ('BOOKED','COMPLETED')""", (uid, slot_id)):
         raise RuleError("This member already holds a place in that slot.")
     state = availability(s)
+    if state == "Full":
+        raise SlotFull("That slot cannot be booked (Full).")
     if state not in ("Available", "Places available"):
         raise RuleError(f"That slot cannot be booked ({state}).")
 
@@ -169,12 +175,21 @@ def book(actor_id, slot_id, reason, owner_id=None):
 
 def change(actor_id, key, version, action, target=None):
     with write() as conn:
-        actor = identity(actor_id, admin=action in ("complete","delete"))
+        actor = identity(actor_id, admin=action in ("complete","delete","restore"))
         b = lookup("bookings", key)
         if actor["role"] != "ADMIN" and actor["id"] != b["user_id"]:
             raise RuleError("You can only change your own bookings.", 403)
         if number(version, "version") != b["version"]:
             raise RuleError("This booking has changed. Refresh it before trying again.")
+        if action == "restore":
+            if b["status_code"] != "CANCELLED":
+                raise RuleError("Only a cancelled booking can be restored.")
+            identity(b["user_id"])
+            check_place(b["resource_slot_id"], b["user_id"])
+            conn.execute("""UPDATE bookings SET status_code='BOOKED', cancelled_at_utc=NULL,
+                         updated_at_utc=?, version=version+1 WHERE id=?""", (stamp(), key))
+            audit(actor, "RESTORE", "booking", key)
+            return
         if b["status_code"] != "BOOKED":
             raise RuleError("Only a booked reservation can be changed.")
         s = lookup("slot_details", b["resource_slot_id"])

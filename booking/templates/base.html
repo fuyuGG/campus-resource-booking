@@ -16,6 +16,8 @@
 {% for ep,label in [('web.inventory','Resources'),('web.courses','Courses'),('web.schedule','Schedule'),('web.reports','Usage reports')] %}
 <a class="{{ 'current' if request.endpoint==ep or (ep=='web.reports' and request.endpoint=='web.upcoming_reports') }}" href="{{ url_for('web.upcoming_reports' if ep=='web.reports' and session.get('report_tab')=='upcoming_reports' else ep) }}">{{ label }}</a>{% endfor %}{% endif %}
 </nav><div class="railfoot">Local campus time<br><strong>Europe / London</strong></div></aside>{% endif %}
-<main id="main" tabindex="-1">{% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+<main id="main" tabindex="-1">{% for category,message in get_flashed_messages(with_categories=true) %}
+{% if category=='error-toast' %}<div class="error-toast"><span role="alert">{{ message }}</span><button class="quiet" type="button" aria-label="Dismiss notification">Dismiss</button></div>
+{% else %}<p class="notice" role="status">{{ message }}</p>{% endif %}{% endfor %}
 {% if user and request.method=='GET' %}<div class="page-tools"><a class="refresh" href="{{ request.full_path }}">↻ Refresh</a></div>{% endif %}
 {% block content %}{% endblock %}</main></div></body></html>

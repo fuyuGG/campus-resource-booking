@@ -55,3 +55,12 @@ for (const trigger of document.querySelectorAll("[data-open]")) {
   trigger.addEventListener("click", () => dialog.showModal());
   dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
 }
+
+for (const toast of document.querySelectorAll(".error-toast")) {
+  const dismiss = () => toast.remove();
+  toast.querySelector("button").addEventListener("click", dismiss);
+  const timer = window.setTimeout(dismiss, 12000);
+  for (const event of ["pointerenter", "focusin"]) {
+    toast.addEventListener(event, () => window.clearTimeout(timer), {once:true});
+  }
+}
