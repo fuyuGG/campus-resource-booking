@@ -2,10 +2,33 @@ from collections import Counter
 from datetime import timedelta
 
 from .db import now, rows
-from .rules import at, dates, identity
+from .rules import at, dates, day, identity
 
 
-def report(actor_id, start, end, kind="", department=""):
+def upcoming_weeks(moment, first, last, kind, department):
+    first = max(first, moment.date())
+    weeks = {}
+    if first > last:
+        return weeks
+    monday = first - timedelta(days=first.weekday())
+    while monday <= last:
+        weeks[monday.isoformat()] = [0, 0]
+        monday += timedelta(days=7)
+    counts = rows("""SELECT s.slot_date,b.status_code,count(*) AS n
+        FROM bookings b JOIN resource_slots s ON s.id=b.resource_slot_id
+        JOIN resources r ON r.id=s.resource_id JOIN time_slots t ON t.id=s.time_slot_id
+        WHERE s.slot_date BETWEEN ? AND ? AND b.status_code IN ('BOOKED','CANCELLED')
+        AND (s.slot_date>? OR t.start_min>?) AND (?='' OR r.type_id=?) AND (?='' OR r.department_id=?)
+        GROUP BY s.slot_date,b.status_code""",
+        (first.isoformat(),last.isoformat(),moment.date().isoformat(),moment.hour*60+moment.minute,
+         kind,kind,department,department))
+    for row in counts:
+        d = day(row["slot_date"])
+        weeks[(d-timedelta(days=d.weekday())).isoformat()][int(row["status_code"]=="CANCELLED")] += row["n"]
+    return weeks
+
+
+def report(actor_id, start, end, kind="", department="", week_start=None, week_end=None):
     identity(actor_id, admin=True)
     first,last = dates(start,end)
     results = rows("""SELECT s.*, coalesce(b.cancelled,0) AS cancelled
@@ -18,11 +41,14 @@ def report(actor_id, start, end, kind="", department=""):
     moment = now()
     slots = [s for s in results if at(s,"end_min") <= moment]
     popular,busy,templates,cancel_dates = Counter(),Counter(),Counter(),Counter()
-    weeks = {}
-    monday = first - timedelta(days=first.weekday())
-    while monday<=last:
-        weeks[monday.isoformat()] = [0,0]
-        monday+=timedelta(days=7)
+    forecast = dates(week_start or moment.date().isoformat(), week_end or (moment.date()+timedelta(days=41)).isoformat())
+    weeks = upcoming_weeks(moment, *forecast, kind, department)
+    if slots:
+        d = first
+        while d <= min(last, moment.date()):
+            busy[d.isoformat()] = cancel_dates[d.isoformat()] = 0
+            d += timedelta(days=1)
+        templates.update({f"S{i}": 0 for i in range(1, 7)})
     totals = dict(valid=0,cancelled=0,places=0,used=0,opened=0,teaching=0,closed=0,full=0,under=0)
     flags=[]
     for s in slots:
@@ -31,10 +57,6 @@ def report(actor_id, start, end, kind="", department=""):
         busy[s["slot_date"]]+=used
         templates[s["template"]]+=used
         cancel_dates[s["slot_date"]]+=cancelled
-        d=at(s,"start_min").date()
-        week=weeks[(d-timedelta(days=d.weekday())).isoformat()]
-        week[0]+=used
-        week[1]+=cancelled
         totals["valid"]+=used
         totals["cancelled"]+=cancelled
         if s["course_id"]:

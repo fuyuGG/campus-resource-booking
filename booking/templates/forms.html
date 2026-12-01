@@ -1,3 +1,3 @@
 {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 {% macro move_fields(moving) %}{% if moving %}<input type="hidden" name="move" value="{{ moving.id }}"><input type="hidden" name="version" value="{{ moving.version }}">{% endif %}{% endmacro %}
-{% macro filter_select(name,label,items) %}<label>{{ label }}<select name="{{ name }}"><option value="">All {{ label|lower }}</option>{% for i in items %}<option value="{{ i.id }}" {{ 'selected' if request.args.get(name)==i.id|string }}>{{ i.name }}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro filter_select(name,label,items) %}<label>{{ label }}<select name="{{ name }}" aria-label="{{ label }}"><option value="">All {{ label|lower }}</option>{% for i in items %}<option value="{{ i.id }}" {{ 'selected' if request.args.get(name)==i.id|string }}>{{ i.name }}</option>{% endfor %}</select></label>{% endmacro %}

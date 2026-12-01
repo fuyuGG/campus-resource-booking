@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Workspace{% endblock %} · Campus Reserve</title>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="{{ url_for('static',filename='campus.css') }}">
-<script defer src="{{ url_for('static',filename='campus.js') }}"></script></head>
+<script defer src="{{ url_for('static',filename='campus.js') }}"></script>{% block scripts %}{% endblock %}</head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header><div class="headwrap"><a class="brand" href="{{ url_for('web.entry') }}"><b class="monogram" aria-hidden="true">cr</b> Campus Reserve</a>
 {% if user %}<div class="identity"><span>{{ user.display_name }} <small>· {{ user.role|title }}</small></span>
@@ -17,4 +17,5 @@
 <a class="{{ 'current' if request.endpoint==ep }}" href="{{ url_for(ep) }}">{{ label }}</a>{% endfor %}{% endif %}
 </nav><div class="railfoot">Local campus time<br><strong>Europe / London</strong></div></aside>{% endif %}
 <main id="main" tabindex="-1">{% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+{% if user and request.method=='GET' %}<div class="page-tools"><a class="refresh" href="{{ request.full_path }}">↻ Refresh</a></div>{% endif %}
 {% block content %}{% endblock %}</main></div></body></html>

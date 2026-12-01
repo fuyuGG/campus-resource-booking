@@ -5,6 +5,7 @@ from flask import Blueprint, flash, g, redirect, render_template, request, sessi
 from . import operations as op
 from .db import now, one, rows
 from .reports import report
+from .charts import report_charts
 from .rules import RuleError, at, availability, day, identity, lookup, number
 
 bp = Blueprint("web", __name__)
@@ -118,6 +119,10 @@ def bookings():
                 day(val)
             filters.append(col+"=?")
             params.append(val)
+    resource_id = args.get("resource")
+    if resource_id:
+        filters.append("s.resource_id=?")
+        params.append(number(resource_id))
     if val:=args.get("q"):
         query="(s.resource_name LIKE ? OR s.resource_code LIKE ?"
         params.extend(["%"+val+"%"]*2)
@@ -125,10 +130,19 @@ def bookings():
             query+=" OR u.user_code LIKE ? OR u.display_name LIKE ?"
             params.extend(["%"+val+"%"]*2)
         filters.append(query+")")
-    result=rows("""SELECT b.*,s.resource_name,s.resource_code,s.slot_date,s.template,s.start_min,s.end_min,u.display_name
-        FROM bookings b JOIN slot_details s ON s.id=b.resource_slot_id JOIN users u ON u.id=b.user_id WHERE """
-        +" AND ".join(filters)+" ORDER BY s.slot_date DESC,s.start_min,b.id DESC", params)
-    return render_template("bookings.html",items=result,at=at,moment=now())
+    source = """ FROM bookings b JOIN slot_details s ON s.id=b.resource_slot_id
+                 JOIN users u ON u.id=b.user_id WHERE """ + " AND ".join(filters)
+    total = one("SELECT count(*)" + source, params)[0]
+    pages = max(1, (total + 24) // 25)
+    page = min(number(args.get("page", 1), "page"), pages)
+    result = rows("""SELECT b.*, s.resource_name,s.resource_code,s.slot_date,s.template,s.start_min,
+                   s.end_min,u.display_name""" + source + """ ORDER BY s.slot_date DESC,s.start_min,b.id DESC
+                   LIMIT 25 OFFSET ?""", (*params, 25*(page-1)))
+    catalogue = rows("SELECT id, name, resource_code FROM resources ORDER BY name") if g.user["role"]=="ADMIN" else []
+    page_filters = {name: args[name] for name in ("q", "resource", "date", "template", "status") if args.get(name)}
+    return render_template("bookings.html", items=result, at=at, moment=now(), catalogue=catalogue,
+                           page_filters=page_filters, return_filters={**page_filters, "page":page},
+                           total=total, page=page, pages=pages)
 
 
 @bp.post("/bookings/<int:key>/<action>")
@@ -139,7 +153,8 @@ def change(key,action):
     op.change(g.user["id"],key,f.get("version"),action,f.get("target"))
     flash({"cancel":"Booking cancelled.","reschedule":"Booking rescheduled.","complete":"Completion recorded.",
            "delete":"Erroneous booking deleted. The audit record was retained."}[action])
-    return redirect(url_for(".bookings"))
+    filters = {name: request.args[name] for name in ("q","resource","date","template","status","page") if request.args.get(name)}
+    return redirect(url_for(".bookings", **filters))
 
 
 @bp.route("/admin/resources",methods=["GET","POST"])
@@ -148,7 +163,11 @@ def inventory():
     if request.method=="POST":
         f=request.form
         if f.get("action") in ("retire","restore"):
-            action=op.retire_resource(uid,number(f.get("id")),f["action"]=="restore")
+            key = number(f.get("id"))
+            try:
+                action=op.retire_resource(uid,key,f["action"]=="restore")
+            except op.OutstandingBookings:
+                return redirect(url_for(".inventory", retire=key))
             flash({"DELETE":"Unused resource deleted.","DISABLE":"Resource disabled. Its history is retained.","RESTORE":"Resource restored."}[action])
         else:
             op.save_resource(uid,f,f.get("id") or None)
@@ -156,7 +175,10 @@ def inventory():
         return redirect(url_for(".inventory"))
     items=rows("SELECT * FROM resources ORDER BY name")
     edit=lookup("resources",number(request.args["edit"])) if request.args.get("edit") else None
-    return render_template("catalogue.html",items=items,edit=edit,course=False,**catalogues())
+    retire = lookup("resources", number(request.args["retire"])) if request.args.get("retire") else None
+    unfinished = op.unfinished_count(retire["id"]) if retire else 0
+    return render_template("catalogue.html",items=items,edit=edit,course=False,retire=retire,
+                           unfinished=unfinished,**catalogues())
 
 
 @bp.route("/admin/courses",methods=["GET","POST"])
@@ -171,7 +193,20 @@ def courses():
         flash("Course catalogue updated.")
         return redirect(url_for(".courses"))
     edit=lookup("courses",number(request.args["edit"])) if request.args.get("edit") else None
-    return render_template("catalogue.html",items=rows("SELECT * FROM courses ORDER BY name"),edit=edit,course=True,**catalogues())
+    allocations = rows("""SELECT * FROM slot_details WHERE course_id=?
+        ORDER BY (slot_date>=?) DESC,slot_date,start_min,resource_code""", (edit["id"],now().date().isoformat())) if edit else []
+    return render_template("catalogue.html",items=rows("SELECT * FROM courses ORDER BY name"),edit=edit,course=True,
+                           allocations=allocations,at=at,moment=now(),**catalogues())
+
+
+@bp.post("/admin/courses/<int:key>/allocations/<int:slot_id>/remove")
+def remove_allocation(key, slot_id):
+    uid = admin()["id"]
+    if request.form.get("confirm") != "remove":
+        raise RuleError("Confirm removal of this teaching allocation.", 400)
+    op.remove_allocation(uid, key, slot_id)
+    flash("Teaching allocation removed. The slot keeps its opening and capacity settings.")
+    return redirect(url_for(".courses", edit=key))
 
 
 @bp.route("/admin/schedule",methods=["GET","POST"])
@@ -201,7 +236,13 @@ def schedule():
 def reports():
     uid=admin()["id"]
     args=request.args
-    start=args.get("start") or (now().date()-timedelta(days=6)).isoformat()
+    today = now().date()
+    start=args.get("start") or (today-timedelta(days=27)).isoformat()
     end=args.get("end") or now().date().isoformat()
-    data=report(uid,start,end,args.get("type",""),args.get("dept",""))
-    return render_template("reports.html",report=data,start=start,end=end,**catalogues())
+    week_start = args.get("week_start") or today.isoformat()
+    week_end = args.get("week_end") or (today+timedelta(days=41)).isoformat()
+    data=report(uid,start,end,args.get("type",""),args.get("dept",""),week_start,week_end)
+    charts = report_charts(data)
+    plot_data = [{key: chart[key] for key in ("kind", "labels", "series")} for chart in charts]
+    return render_template("reports.html", charts=charts, plot_data=plot_data, start=start, end=end,
+                           week_start=week_start, week_end=week_end, **catalogues())

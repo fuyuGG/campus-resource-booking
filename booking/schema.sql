@@ -57,3 +57,8 @@ CREATE VIEW IF NOT EXISTS slot_details AS
  t.code AS template,t.start_min,t.end_min,
  (SELECT count(*) FROM bookings b WHERE b.resource_slot_id=s.id AND b.status_code IN ('BOOKED','COMPLETED')) AS used
  FROM resource_slots s JOIN resources r ON r.id=s.resource_id JOIN time_slots t ON t.id=s.time_slot_id;
+
+CREATE TABLE IF NOT EXISTS demo_releases (
+    name TEXT PRIMARY KEY,
+    installed_at_utc TEXT NOT NULL
+);

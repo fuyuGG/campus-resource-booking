@@ -1,17 +1,45 @@
-{% extends 'base.html' %}{% from 'forms.html' import token with context %}{% set noun='course' if course else 'resource' %}{% block title %}{{ noun|title }} catalogue{% endblock %}
-{% block content %}<div class="intro"><span class="kicker">Administration</span><h1>{{ noun|title }} catalogue</h1><p>{{ 'Maintain the courses that can occupy a teaching slot.' if course else 'Maintain individual resources and set the capacity used when publishing new slots.' }}</p></div>
-<section class="panel"><h2>{{ 'Edit' if edit else 'Add' }} {{ noun }}</h2><form class="formgrid" method="post">{{ token() }}{% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
-{% set code=noun~'_code' %}<label>{{ noun|title }} code<input name="{{ code }}" maxlength="40" value="{{ edit[code] if edit else '' }}" required></label>
-<label>Name<input name="name" maxlength="160" value="{{ edit.name if edit else '' }}" required></label>
-<label>Owning department<select name="department_id" required>{% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if edit and edit.department_id==d.id }}>{{ d.name }}</option>{% endfor %}</select></label>
-{% if not course %}<label>Type<select name="type_id" id="resource-type">{% for t in types %}<option value="{{ t.id }}" data-capacity="{{ t.default_capacity }}" {{ 'selected' if edit and edit.type_id==t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
-<label>Location<input name="location" value="{{ edit.location if edit else '' }}" required></label>
-<label>Booking capacity<input type="number" min="1" name="booking_capacity" id="resource-capacity" value="{{ edit.booking_capacity if edit else '' }}" placeholder="Type default"></label>
-<label class="wide">Description<textarea maxlength="1000" name="description">{{ edit.description if edit else '' }}</textarea></label>{% endif %}
-<div class="wide inline"><button>{{ 'Save changes' if edit else 'Add '~noun }}</button>{% if edit %}<a href="{{ request.path }}">Back to new {{ noun }}</a>{% endif %}</div></form></section>
+{% extends 'base.html' %}{% from 'forms.html' import token with context %}
+{% set noun='course' if course else 'resource' %}{% set code=noun~'_code' %}
+{% block title %}{{ noun|title }} catalogue{% endblock %}
+{% macro editor(item) %}
+<form class="formgrid" method="post" action="{{ request.path }}">{{ token() }}
+{% if item %}<input type="hidden" name="id" value="{{ item.id }}">{% endif %}
+<label>{{ noun|title }} code<input name="{{ code }}" maxlength="40" value="{{ item[code] if item else '' }}" required></label>
+<label>Name<input name="name" maxlength="160" value="{{ item.name if item else '' }}" required></label>
+<label>Owning department<select name="department_id" required>{% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if item and item.department_id==d.id }}>{{ d.name }}</option>{% endfor %}</select></label>
+{% if not course %}<label>Type<select name="type_id" data-capacity-source>{% for t in types %}<option value="{{ t.id }}" data-capacity="{{ t.default_capacity }}" {{ 'selected' if item and item.type_id==t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
+<label>Location<input name="location" value="{{ item.location if item else '' }}" required></label>
+<label>Booking capacity<input type="number" min="1" name="booking_capacity" value="{{ item.booking_capacity if item else '' }}" placeholder="Type default"></label>
+<label class="wide">Description<textarea maxlength="1000" name="description">{{ item.description if item else '' }}</textarea></label>{% endif %}
+<div class="wide"><button>{{ 'Save changes' if item else 'Add '~noun }}</button></div></form>
+{% endmacro %}
+{% block content %}<div class="intro"><span class="kicker">Administration</span><h1>{{ noun|title }} catalogue</h1></div>
+<section class="panel"><h2>Add {{ noun }}</h2>{{ editor(none) }}</section>
 <div class="sectionhead"><h2>Catalogue entries</h2><span>{{ items|length }} entries</span></div>
 <div class="tablewrap"><table><thead><tr><th>Code</th><th>Name</th>{% if not course %}<th>Capacity</th>{% endif %}<th>Status</th><th>Manage</th></tr></thead><tbody>
 {% for item in items %}<tr><td><code>{{ item[code] }}</code></td><td>{{ item.name }}</td>{% if not course %}<td>{{ item.booking_capacity }}</td>{% endif %}<td>{{ 'Active' if item.is_active else 'Disabled' }}</td>
-<td><div class="inline"><a href="{{ url_for(request.endpoint,edit=item.id) }}">Edit</a><form method="post">{{ token() }}<input type="hidden" name="id" value="{{ item.id }}">
-<button class="quiet" name="action" value="{{ 'toggle' if course else ('retire' if item.is_active else 'restore') }}">{{ ('Disable' if course else 'Retire') if item.is_active else 'Restore' }}</button></form></div></td></tr>{% endfor %}</tbody></table></div>
-{% if not course %}<p class="footnote">Retiring deletes an unused listing or disables a published one. Resolve outstanding reservations first.</p>{% endif %}{% endblock %}
+<td><div class="inline"><a id="edit-{{ item.id }}" href="{{ url_for(request.endpoint,edit=item.id) }}">Edit</a>
+{% if not course and item.is_active %}<a id="retire-{{ item.id }}" class="quiet-link" href="{{ url_for(request.endpoint,retire=item.id) }}">Retire</a>
+{% else %}<form method="post">{{ token() }}<input type="hidden" name="id" value="{{ item.id }}"><button class="quiet" name="action" value="{{ 'toggle' if course else 'restore' }}">{{ 'Disable' if item.is_active else 'Restore' }}</button></form>{% endif %}</div></td></tr>
+{% endfor %}</tbody></table></div>
+{% if edit %}
+<dialog open class="drawer" data-auto-open data-trigger="edit-{{ edit.id }}" aria-labelledby="drawer-title">
+<div class="dialog-head"><h2 id="drawer-title">Edit {{ noun }}</h2><a href="{{ request.path }}" data-dismiss aria-label="Close editor">Close</a></div>
+<p class="muted">{{ edit[code] }} · {{ edit.name }}</p>{{ editor(edit) }}
+{% if course %}<div class="sectionhead"><h3>Teaching allocations</h3><a class="refresh" href="{{ request.full_path }}">↻ Refresh</a></div>
+{% for s in allocations %}<article class="allocation"><div><strong>{{ s.resource_name }}</strong><br><small>{{ s.resource_code }} · {{ s.slot_date }} · {{ s.template }} · {{ hours(s.start_min) }}–{{ hours(s.end_min) }}</small></div>
+{% if at(s,'start_min')>moment %}
+<button class="quiet" type="button" popovertarget="confirm-{{ s.id }}">Cancel allocation</button>
+<div class="popconfirm" id="confirm-{{ s.id }}" popover role="group" aria-label="Confirm allocation removal">
+<strong>Remove this teaching allocation?</strong><p>{{ s.resource_name }} · {{ s.slot_date }} · {{ s.template }}. The slot will follow its opening settings.</p>
+<div class="inline"><button class="quiet" type="button" popovertarget="confirm-{{ s.id }}" popovertargetaction="hide">Keep allocation</button>
+<form method="post" action="{{ url_for('web.remove_allocation',key=edit.id,slot_id=s.id) }}">{{ token() }}<button class="danger" name="confirm" value="remove">Confirm removal</button></form></div></div>
+{% else %}<small>Historical · read only</small>{% endif %}</article>
+{% else %}<p>This course has no teaching allocations.</p>{% endfor %}{% endif %}</dialog>{% endif %}
+{% if retire %}<dialog open class="retire-modal" data-auto-open data-trigger="retire-{{ retire.id }}" aria-labelledby="retire-title">
+<h2 id="retire-title">Retire {{ retire.name }}?</h2>
+{% if unfinished %}<p>This resource has {{ unfinished }} unfinished booking{{ 's' if unfinished!=1 }}. Review them before retiring it.</p>
+<div class="inline"><a class="button" href="{{ url_for('web.admin_bookings',resource=retire.id,status='BOOKED') }}">View unfinished bookings</a><a href="{{ request.path }}" data-dismiss>Go back</a></div>
+{% else %}<p>No unfinished bookings remain. A published resource will be disabled and its history retained. An unused listing will be deleted.</p>
+<form class="inline" method="post">{{ token() }}<input type="hidden" name="id" value="{{ retire.id }}"><button class="danger" name="action" value="retire">Confirm retirement</button><a href="{{ request.path }}" data-dismiss>Keep resource</a></form>{% endif %}</dialog>{% endif %}
+{% endblock %}

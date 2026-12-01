@@ -1,12 +1,14 @@
 from datetime import timedelta, timezone
 
 from .db import now, stamp, write
+from .warwick_demo import expand_demo
 
 
 def seed():
     """Initialise an empty local demo, without changing existing data."""
     with write() as c:
         if c.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            expand_demo(c)
             return
         c.executemany("INSERT INTO departments VALUES(?,?,?)", [
             (1,"WMG","Warwick Manufacturing Group"),(2,"LIB","Library Services"),(3,"CSC","Computer Science")])
@@ -56,3 +58,4 @@ def seed():
                     s = slot(r,offset,t,cap,opened=int(not (r==4 and t==6)),course=1 if r==2 and t==3 else None)
                     if offset==1 and t==1 and r in (1,3):
                         reserve(s,4,"BOOKED",ts)
+        expand_demo(c)

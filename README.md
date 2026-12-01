@@ -1,15 +1,10 @@
-# Campus Reserve · 校园学习资源预约系统
+# Campus Reserve
 
-供 WM9QF-15 小组在本机开发的 Flask Web 原型。界面使用英文，日期与预约时段按英国校园时间（Europe/London）解释。数据保存在本机 SQLite 文件中。演示账户和预约记录均为虚构数据。
+A local campus learning-resource booking application for the WM9QF-15 group project. Students and staff reserve places in dated slots. Administrators publish schedules, allocate teaching, manage bookings and review demand. The interface and documentation are in English. Campus times use Europe/London.
 
-## 在 PyCharm 启动
+## Run locally
 
-1. 打开项目文件夹。在这台机器上路径为 `D:\Project\campus-resource-booking`。
-2. 项目解释器选择 `.venv\Scripts\python.exe`。新克隆的项目先执行下面的环境安装命令。
-3. 运行 **Campus Booking** 配置，或右键 `run.py` 并选择 **Run**。访问 <http://127.0.0.1:5050/>。若已有实例在运行，可以直接使用该网址，或先停止原实例。
-4. 选择 **Student**、**Staff** 或 **Administrator**。前两者使用同一套会员权限。右上角 **Sign out** 可返回身份选择页。
-
-Windows PowerShell（Python 3.13）：
+Open the project folder in PyCharm. On the development machine it is at `D:\Project\campus-resource-booking`. Select `.venv\Scripts\python.exe` as the interpreter and run **Campus Booking** or **run.py**. Open <http://127.0.0.1:5050/>. To set up a fresh checkout with Python 3.13 on Windows:
 
 ```powershell
 py -3.13 -m venv .venv
@@ -17,51 +12,60 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe run.py
 ```
 
-如需使用其他端口，运行 `.\.venv\Scripts\python.exe run.py --port 5051`。环境包含 Flask 3.1 和用于 Windows 的 tzdata。无需安装独立数据库或前端构建工具。
+Use `run.py --port 5051` to choose another port. The runtime uses Flask, Jinja, SQLite and tzdata. Charts use a locally bundled copy of Chart.js 4.4.9, with its MIT licence in `booking/static/vendor/`. No frontend build or online chart service is required.
 
-## 体验一次完整预约
+## Using the workspace
 
-- 学生或教职员打开 **Find a resource**，选择日期，按名称、编号、资源类型或部门筛选。在 **View slots** 选择预约原因后提交。**My bookings** 支持查询、改期和取消。
-- 改期时先选择目标资源，再选日期与时段。目标已满或状态改变时系统保留原预约。开始后停止预约、改期和取消。
-- 管理员在 **Resources** 新建或编辑资源。**Retire** 会删除从未排班的资源，已排班的资源停用并保留历史。仍有未结束有效预约时，系统要求先处理这些预约。
-- 在 **Courses** 维护教学课程目录。在 **Schedule → Publish slots** 选择资源、首尾日期和模板。重复发布只补缺失的时段。在 **Edit a dated slot** 调整开放状态、容量或教学占用。清除课程后恢复该时段原有的开放设置。
-- 管理员可在预约表单 **Book for** 中选择预约人。**All bookings** 可按资源、用户、日期、时段或状态检索。普通取消保留历史。误建的未来预约需要勾选确认后才能删除，并留下操作日志。时段结束后可记录完成。
-- **Usage reports** 支持日期、类型和部门筛选，可查看资源排名、繁忙日期及时段、取消率、按周趋势、低利用率及满额时段、按学生专业汇总的使用情况。图形与数字来自同一组统计。
+Choose **Student**, **Staff** or **Administrator** on the start page. Students and staff share member permissions. Sign out to switch between synthetic profiles. This version uses a local-only demo identity selector. Registration, password-based sign-in and university identity verification remain future work.
 
-## 资源、容量与时段
+- **Find a resource** by name, code, type, department and date. Choose a time, select a reason and confirm. A partly occupied shared slot shows the remaining places. **My bookings** lets members find, move and cancel their own reservations before the slot starts. An unsuccessful move preserves the original place.
+- **Refresh** reloads the current list with its filters. Dropdown and date filter changes apply immediately. Search text can be submitted with Enter. The native date picker follows the browser and operating-system locale. All dates are sent to the service as ISO dates. Changes to bookings or schedules require an explicit save.
+- **Resources** and **Courses** have separate add forms and editing drawers. Open **Retire** to review a resource. An exact resource and status filter takes an administrator to all unfinished bookings, including past bookings awaiting completion. An unused resource can be deleted. Retiring a published one preserves its schedule and history.
+- Inside the course editor, every teaching allocation is listed. Cancel a future allocation and confirm in its popover to release the slot. Its opening flag and capacity are preserved. Started allocations remain available for historical review.
+- In **Schedule**, select one or more resources, dates and time-slot templates. Publishing only fills missing slots. Adjust a published future slot to open or close it, change its capacity, or assign a course. Resolve outstanding reservations before assigning teaching or closing a slot.
+- Administrators can book on behalf of a member, filter **All bookings**, confirm completion after a slot ends and remove a mistaken future booking after confirmation. Normal cancellation retains history. Admin lists paginate booking records in groups of 25.
 
-| 资源类型 | 默认每时段可预约数 | 一次预约占用 |
-|---|---:|---|
-| 自习室 | 8 | 一个座位 |
-| 计算机实验室 | 12 | 一台工作站 |
-| 小组空间 | 1 | 整间房，由一位代表预约 |
-| 专业设备 | 1 | 单独编号的一台设备 |
-| 学业辅导 | 4 | 小组辅导的一席，单个时段可调为 1 对 1 |
+## Resource and slot model
 
-每个资源编号唯一。每日 S1–S6 依次为 09:00–11:00、11:00–13:00、14:00–16:00、16:00–18:00、18:00–20:00、20:00–22:00。13:00–14:00 为午休。资源默认容量只在发布新时段时复制。小组空间和专业设备固定容量为 1。
+| Resource type | Default places | One reservation covers |
+| --- | ---: | --- |
+| Study room | 8 | One desk |
+| Computer laboratory | 12 | One workstation |
+| Group workspace | 1 | The room, reserved by one representative |
+| Specialist equipment | 1 | One individually listed item |
+| Academic support | 4 | One place in a group session. Set a dated slot to 1 for individual support. |
 
-## 数据与一致性
+Each resource has a unique code. Daily slots are S1 09:00–11:00, S2 11:00–13:00, S3 14:00–16:00, S4 16:00–18:00, S5 18:00–20:00 and S6 20:00–22:00. The lunch interval has no template. Publication copies the resource's current capacity to the dated slot. An unpublished slot is closed.
 
-- `booking/schema.sql` 定义关系表和索引。资源与部门、类型关联。日期排班 `resource_slots` 将资源、固定时段和日期组合为唯一记录，保存容量、开放标志及教学课程。没有排班即关闭。
-- `courses` 表示占用场地的教学课程。`programmes` 表示学生所属专业。预约记录保存实际预约人、操作者、原因、状态、版本、UTC 时间及建单时的专业快照。
-- 同一资源时段的有效预约数取 BOOKED 和 COMPLETED 之和。预订、改期和管理员改动均使用 SQLite 的 `BEGIN IMMEDIATE` 事务。重复预约由部分唯一索引约束，表单版本可拦截过期的预约操作。写入和审计记录一起提交或回滚。
-- 利用率为有效占位数除以开放且未被教学占用的历史席位数。取消率为取消记录数除以所选时段内保留的全部预约记录数。低利用率阈值为 25%。任一专业少于 5 位不同学生时，整个专业细分表隐藏。报表反映预订情况；出勤和未提交需求尚无数据。
-- 首次运行时自动创建 `instance/campus.sqlite3` 和本机随机会话密钥。初始化日期起有 8 天演示排班，次日含部分占用、满额、教学、关闭示例。首日的前一天有可手算的实验室报表样例：24 个开放席位、15 个有效预约、1 个取消，利用率 62.5%、取消率 6.25%。
-- 重启保留修改。若需重新生成演示数据，先停止应用，将 `instance/campus.sqlite3` 改名备份，然后再次启动。虚拟环境、本机数据、会话密钥及 IDE 个人配置由 Git 忽略。
-- 本版按 v0.3 使用本地演示身份，服务仅监听回环地址，并校验访问来源、角色、所有权和写表单 CSRF 令牌。正式注册、密码登录和校园身份认证属于后续版本。演示入口只适合本机受信任使用。
+The synthetic catalogue uses Warwick campus names. Source references for the Library, its study spaces, computing labs R0.39 and R0.41, The Oculus and Zeeman Building rooms are [Warwick study spaces](https://warwick.ac.uk/students/academic-essentials/lectures-to-labs/study-spaces/), [lecture theatre locations](https://warwick.ac.uk/fac/sci/maths/currentstudents/ughandbook/locations/) and [The Oculus room directory](https://warwick.ac.uk/services/idg/services-support/av/theoculus/). Resource codes, booking arrangements, equipment loans, support sessions, capacities, schedules and demand are simulated for this prototype.
 
-## 开发与回归验证
+## Reading the reports
+
+The **Historical usage** date range covers slots that have ended. Resource demand is a horizontal bar chart. Demand by daily slot, demand by date and cancellations by scheduled date are line charts. Utilisation, cancellations, published slot states and booking pressure are shown as doughnuts. Capacity flags can be compared by resource. Each chart includes its underlying values in **View data**.
+
+Utilisation divides valid bookings by places in open slots without a teaching allocation. The cancellation rate divides cancellations by all retained booking records. BOOKED and COMPLETED count as valid historical reservations. Underuse means less than 25% of capacity. The student programme pie shows shares of valid student bookings. If any represented programme has fewer than five distinct students, its entire breakdown is withheld.
+
+**Weekly trend** has its own date range and shares the resource type and department filters. Two lines count currently BOOKED and already CANCELLED records for slots whose start is still ahead. Both are grouped by the Monday of the scheduled week. The chart includes zero weeks within the future window and excludes completed and already-started slots.
+
+## Data and testing
+
+On first launch the app creates `instance/campus.sqlite3` and a random local session key. Existing installations receive the versioned fixture update once, in a transaction. It preserves existing bookings, schedule links and edited catalogue entries. The extended fixtures add up to four weeks of history and six weeks of upcoming slots relative to installation. They include three student programmes, both quiet and busy slots, teaching, and cancellations. The original hand-worked lab example covers 24 open places, 15 valid bookings and one cancellation on the day before first initialisation.
+
+Relaunching the application keeps edits. To generate a fresh synthetic database manually, stop the application, move the SQLite file to a backup location and start the app again. Local databases, logs, keys and virtual environments are excluded from Git.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -v
 ```
 
-测试使用临时数据库和固定时钟，覆盖六时段、幂等发布、并发抢最后一个名额、重复提交、改期回滚、审计写入失败、课程占用、停用资源、历史快照、权限、CSRF、预约归属、手算报表及隐私阈值。
+The automated suite uses temporary databases and a fixed clock. Core coverage includes booking concurrency, ownership, CSRF, rescheduling rollback, stale versions, capacity limits and report denominators.
 
-| 文件 | 用途 |
-|---|---|
-| `run.py`、`booking/__init__.py` | 本机入口、Flask 工厂、会话与错误反馈 |
-| `booking/web.py`、`booking/templates/`、`booking/static/` | 路由、服务端渲染表单、自编页面样式与交互 |
-| `booking/operations.py`、`booking/rules.py` | 资源、课程、排班与预约的写入规则 |
-| `booking/db.py`、`booking/schema.sql`、`booking/seed.py` | 连接、事务、数据结构和演示数据 |
-| `booking/reports.py`、`tests/` | 报表计算及自动化验收 |
+| Path | Responsibility |
+| --- | --- |
+| `run.py`, `booking/__init__.py` | Server, session, bootstrapping and request checks |
+| `booking/web.py`, `booking/templates/`, `booking/static/` | Routing, forms, drawers, filters and charts |
+| `booking/operations.py`, `booking/rules.py` | Permissions and booking, resource and scheduling rules |
+| `booking/db.py`, `booking/schema.sql` | Connections, transactions, schema, indexes and audit events |
+| `booking/seed.py`, `booking/warwick_demo.py` | Base fixtures and versioned synthetic data |
+| `booking/reports.py`, `booking/charts.py`, `tests/` | Reporting calculations, chart datasets and regression tests |
+
+Writes use parameterised SQL and SQLite `BEGIN IMMEDIATE` transactions with foreign-key enforcement. A partial unique index prevents duplicate active reservations. Booking and audit writes commit together. A booking stores its owner, creator, UTC timestamps and programme snapshot. Teaching courses and student degree programmes are separate entities.

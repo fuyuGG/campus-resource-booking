@@ -28,6 +28,27 @@ def save_resource(actor_id, data, key=None):
         return key
 
 
+class OutstandingBookings(RuleError):
+    pass
+
+
+def unfinished_count(key):
+    return one("""SELECT count(*) FROM bookings b JOIN resource_slots s ON s.id=b.resource_slot_id
+               WHERE s.resource_id=? AND b.status_code='BOOKED'""", (key,))[0]
+
+
+def remove_allocation(actor_id, course_id, slot_id):
+    with write() as conn:
+        actor = identity(actor_id, admin=True)
+        slot = lookup("slot_details", slot_id)
+        if slot["course_id"] != course_id:
+            raise RuleError("The teaching allocation has changed. Refresh the course to see its current timetable.")
+        if at(slot, "start_min") <= now():
+            raise RuleError("A teaching allocation cannot be removed after its slot has started.")
+        conn.execute("UPDATE resource_slots SET course_id=NULL WHERE id=? AND course_id=?", (slot_id, course_id))
+        audit(actor, "REMOVE_TEACHING", "slot", slot_id)
+
+
 def retire_resource(actor_id, key, restore=False):
     with write() as conn:
         actor = identity(actor_id, admin=True)
@@ -36,10 +57,8 @@ def retire_resource(actor_id, key, restore=False):
             conn.execute("UPDATE resources SET is_active=1 WHERE id=?", (key,))
             action = "RESTORE"
         elif one("SELECT 1 FROM resource_slots WHERE resource_id=?", (key,)):
-            occupied = conn.execute("SELECT * FROM slot_details WHERE resource_id=? AND used>0 AND slot_date>=?",
-                                    (key, now().date().isoformat()))
-            if any(at(s, "end_min") > now() for s in occupied):
-                raise RuleError("Move or cancel outstanding reservations before disabling this resource.")
+            if unfinished_count(key):
+                raise OutstandingBookings("Resolve unfinished bookings before retiring this resource.")
             conn.execute("UPDATE resources SET is_active=0 WHERE id=?", (key,))
             action = "DISABLE"
         else:

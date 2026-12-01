@@ -1,7 +1,51 @@
-const resourceType = document.querySelector("#resource-type");
-const capacity = document.querySelector("#resource-capacity");
-if (resourceType && capacity) {
-  const setDefault = () => { capacity.value = resourceType.selectedOptions[0].dataset.capacity; };
+for (const type of document.querySelectorAll("[data-capacity-source]")) {
+  const capacity = type.form.elements.booking_capacity;
+  const setDefault = () => { capacity.value = type.selectedOptions[0].dataset.capacity; };
   if (!capacity.value) setDefault();
-  resourceType.addEventListener("change", setDefault);
+  type.addEventListener("change", setDefault);
 }
+
+// Apply navigation filters only. Editing a booking, resource or schedule always requires a save.
+for (const form of document.querySelectorAll("form.filters")) {
+  if (form.method.toLowerCase() !== "get") continue;
+  form.addEventListener("change", event => {
+    if (!event.target.matches('select, input[type="date"]')) return;
+    const pairs = [["start", "end"], ["week_start", "week_end"]];
+    for (const [start, end] of pairs) {
+      const first = form.elements[start], last = form.elements[end];
+      if (first?.value && last?.value && first.value > last.value) {
+        if (event.target === first) last.value = first.value;
+        else if (event.target === last) first.value = last.value;
+      }
+    }
+    if (form.reportValidity()) form.requestSubmit();
+  });
+}
+
+for (const dialog of document.querySelectorAll("dialog[data-auto-open]")) {
+  dialog.removeAttribute("open");
+  dialog.showModal();
+  const feedback = document.querySelector("main > .notice");
+  if (feedback) dialog.prepend(feedback);
+  dialog.querySelectorAll("[data-dismiss]").forEach(link => link.addEventListener("click", event => {
+    event.preventDefault();
+    dialog.close();
+  }));
+  dialog.addEventListener("close", () => {
+    history.replaceState(null, "", location.pathname);
+    document.getElementById(dialog.dataset.trigger)?.focus();
+  }, {once:true});
+}
+
+// Position confirmation next to the action while keeping it within the viewport.
+document.querySelectorAll("[popovertarget]").forEach(button => {
+  const panel = document.getElementById(button.getAttribute("popovertarget"));
+  if (!panel || button.getAttribute("popovertargetaction") === "hide") return;
+  button.addEventListener("click", () => {
+    const box = button.getBoundingClientRect();
+    const width = Math.min(335, innerWidth - 24);
+    panel.style.width = width + "px";
+    panel.style.left = Math.max(12, Math.min(box.right - width, innerWidth - width - 12)) + "px";
+    panel.style.top = Math.max(12, Math.min(box.bottom + 5, innerHeight - 210)) + "px";
+  });
+});
