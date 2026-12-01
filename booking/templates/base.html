@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Workspace{% endblock %} · Campus Reserve</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="{{ url_for('static',filename='campus.css') }}">
+<script defer src="{{ url_for('static',filename='campus.js') }}"></script></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header><div class="headwrap"><a class="brand" href="{{ url_for('web.entry') }}"><b class="monogram" aria-hidden="true">cr</b> Campus Reserve</a>
+{% if user %}<div class="identity"><span>{{ user.display_name }} <small>· {{ user.role|title }}</small></span>
+<form method="post" action="{{ url_for('web.signout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">Sign out</button></form></div>{% endif %}</div></header>
+<div class="shell {% if not user %}guest{% endif %}">
+{% if user %}<aside><nav aria-label="Workspace">
+<span class="navlabel">Workspace</span>
+{% set links=[('web.resources','Find a resource'),('web.bookings','All bookings' if user.role=='ADMIN' else 'My bookings')] %}
+{% for ep,label in links %}<a class="{{ 'current' if request.endpoint==ep or (ep=='web.resources' and request.endpoint=='web.slots') }}" href="{{ url_for(ep) }}">{{ label }}</a>{% endfor %}
+{% if user.role=='ADMIN' %}<span class="navlabel">Administration</span>
+{% for ep,label in [('web.inventory','Resources'),('web.courses','Courses'),('web.schedule','Schedule'),('web.reports','Usage reports')] %}
+<a class="{{ 'current' if request.endpoint==ep }}" href="{{ url_for(ep) }}">{{ label }}</a>{% endfor %}{% endif %}
+</nav><div class="railfoot">Local campus time<br><strong>Europe / London</strong></div></aside>{% endif %}
+<main id="main" tabindex="-1">{% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+{% block content %}{% endblock %}</main></div></body></html>

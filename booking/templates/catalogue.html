@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% from 'forms.html' import token with context %}{% set noun='course' if course else 'resource' %}{% block title %}{{ noun|title }} catalogue{% endblock %}
+{% block content %}<div class="intro"><span class="kicker">Administration</span><h1>{{ noun|title }} catalogue</h1><p>{{ 'Maintain the courses that can occupy a teaching slot.' if course else 'Maintain individual resources and set the capacity used when publishing new slots.' }}</p></div>
+<section class="panel"><h2>{{ 'Edit' if edit else 'Add' }} {{ noun }}</h2><form class="formgrid" method="post">{{ token() }}{% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+{% set code=noun~'_code' %}<label>{{ noun|title }} code<input name="{{ code }}" maxlength="40" value="{{ edit[code] if edit else '' }}" required></label>
+<label>Name<input name="name" maxlength="160" value="{{ edit.name if edit else '' }}" required></label>
+<label>Owning department<select name="department_id" required>{% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if edit and edit.department_id==d.id }}>{{ d.name }}</option>{% endfor %}</select></label>
+{% if not course %}<label>Type<select name="type_id" id="resource-type">{% for t in types %}<option value="{{ t.id }}" data-capacity="{{ t.default_capacity }}" {{ 'selected' if edit and edit.type_id==t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
+<label>Location<input name="location" value="{{ edit.location if edit else '' }}" required></label>
+<label>Booking capacity<input type="number" min="1" name="booking_capacity" id="resource-capacity" value="{{ edit.booking_capacity if edit else '' }}" placeholder="Type default"></label>
+<label class="wide">Description<textarea maxlength="1000" name="description">{{ edit.description if edit else '' }}</textarea></label>{% endif %}
+<div class="wide inline"><button>{{ 'Save changes' if edit else 'Add '~noun }}</button>{% if edit %}<a href="{{ request.path }}">Back to new {{ noun }}</a>{% endif %}</div></form></section>
+<div class="sectionhead"><h2>Catalogue entries</h2><span>{{ items|length }} entries</span></div>
+<div class="tablewrap"><table><thead><tr><th>Code</th><th>Name</th>{% if not course %}<th>Capacity</th>{% endif %}<th>Status</th><th>Manage</th></tr></thead><tbody>
+{% for item in items %}<tr><td><code>{{ item[code] }}</code></td><td>{{ item.name }}</td>{% if not course %}<td>{{ item.booking_capacity }}</td>{% endif %}<td>{{ 'Active' if item.is_active else 'Disabled' }}</td>
+<td><div class="inline"><a href="{{ url_for(request.endpoint,edit=item.id) }}">Edit</a><form method="post">{{ token() }}<input type="hidden" name="id" value="{{ item.id }}">
+<button class="quiet" name="action" value="{{ 'toggle' if course else ('retire' if item.is_active else 'restore') }}">{{ ('Disable' if course else 'Retire') if item.is_active else 'Restore' }}</button></form></div></td></tr>{% endfor %}</tbody></table></div>
+{% if not course %}<p class="footnote">Retiring deletes an unused listing or disables a published one. Resolve outstanding reservations first.</p>{% endif %}{% endblock %}

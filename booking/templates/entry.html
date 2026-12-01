@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% from 'forms.html' import token with context %}{% block title %}Choose a profile{% endblock %}
+{% block content %}<div class="welcome"><span class="kicker">Local development workspace</span><h1>Campus resource booking</h1>
+<p>Choose a demo profile to explore the campus timetable and make a reservation.</p></div>
+<div class="profiles">
+{% for id,kind,name,desc in [(2,'Student','Sam Lee','Find study space, reserve a place and manage your bookings.'),(3,'Staff','Robin Shah','Book shared learning resources as a staff member.'),(1,'Administrator','Alex Morgan','Manage the resource catalogue, teaching schedule and usage reports.')] %}
+<form class="panel profile" method="post">{{ token() }}<input type="hidden" name="persona" value="{{ id }}"><span class="badge">{{ kind }}</span>
+<h2>{{ name }}</h2><p>{{ desc }}</p><button>Continue as {{ kind|lower }} <span aria-hidden="true">→</span></button></form>{% endfor %}</div>
+<p class="muted footnote">These are synthetic accounts for the local prototype.</p>{% endblock %}
