@@ -2,57 +2,50 @@ from collections import Counter
 from datetime import timedelta
 
 from .db import now, rows
-from .rules import at, dates, day, identity
+from .rules import dates, day, identity
 
 
-def upcoming_weeks(moment, first, last, kind, department):
-    first = max(first, moment.date())
-    weeks = {}
-    if first > last:
-        return weeks
-    monday = first - timedelta(days=first.weekday())
-    while monday <= last:
-        weeks[monday.isoformat()] = [0, 0]
-        monday += timedelta(days=7)
-    counts = rows("""SELECT s.slot_date,b.status_code,count(*) AS n
-        FROM bookings b JOIN resource_slots s ON s.id=b.resource_slot_id
-        JOIN resources r ON r.id=s.resource_id JOIN time_slots t ON t.id=s.time_slot_id
-        WHERE s.slot_date BETWEEN ? AND ? AND b.status_code IN ('BOOKED','CANCELLED')
-        AND (s.slot_date>? OR t.start_min>?) AND (?='' OR r.type_id=?) AND (?='' OR r.department_id=?)
-        GROUP BY s.slot_date,b.status_code""",
-        (first.isoformat(),last.isoformat(),moment.date().isoformat(),moment.hour*60+moment.minute,
-         kind,kind,department,department))
-    for row in counts:
-        d = day(row["slot_date"])
-        weeks[(d-timedelta(days=d.weekday())).isoformat()][int(row["status_code"]=="CANCELLED")] += row["n"]
-    return weeks
-
-
-def report(actor_id, start, end, kind="", department="", week_start=None, week_end=None):
+def report(actor_id, start, end, kind="", department="", resource="", *, upcoming=False):
     identity(actor_id, admin=True)
-    first,last = dates(start,end)
-    results = rows("""SELECT s.*, coalesce(b.cancelled,0) AS cancelled
-        FROM slot_details s LEFT JOIN (
-          SELECT resource_slot_id,count(*) AS cancelled FROM bookings WHERE status_code='CANCELLED'
-          GROUP BY resource_slot_id
-        ) b ON s.id=b.resource_slot_id WHERE s.slot_date BETWEEN ? AND ?
-        AND (?='' OR s.type_id=?) AND (?='' OR s.department_id=?) ORDER BY s.slot_date,s.start_min""",
-        (start,end,kind,kind,department,department))
+    first, last = dates(start, end)
     moment = now()
-    slots = [s for s in results if at(s,"end_min") <= moment]
-    popular,busy,templates,cancel_dates = Counter(),Counter(),Counter(),Counter()
-    forecast = dates(week_start or moment.date().isoformat(), week_end or (moment.date()+timedelta(days=41)).isoformat())
-    weeks = upcoming_weeks(moment, *forecast, kind, department)
+    today = moment.date()
+    # The same slot selection drives every numerator, denominator and programme group.
+    boundary = ("(s.slot_date > ? OR (s.slot_date = ? AND s.start_min > ?))" if upcoming else
+                "(s.slot_date < ? OR (s.slot_date = ? AND s.end_min <= ?))")
+    scope = """s.slot_date BETWEEN ? AND ? AND (?='' OR s.type_id=?)
+               AND (?='' OR s.department_id=?) AND (?='' OR s.resource_id=?) AND """ + boundary
+    params = (start,end,kind,kind,department,department,resource,resource,
+              today.isoformat(),today.isoformat(),moment.hour*60+moment.minute)
+    valid = "b.status_code='BOOKED'" if upcoming else "b.status_code IN ('BOOKED','COMPLETED')"
+    slots = rows(f"""SELECT s.*,count(CASE WHEN {valid} THEN 1 END) AS reserved,
+                  count(CASE WHEN b.status_code='CANCELLED' THEN 1 END) AS cancelled
+                  FROM slot_details s LEFT JOIN bookings b ON b.resource_slot_id=s.id
+                  WHERE {scope} GROUP BY s.id ORDER BY s.slot_date,s.start_min""", params)
+    busy, templates, cancel_dates, popular = Counter(), Counter(), Counter(), Counter()
+    days_from = max(first,today) if upcoming else first
+    days_to = last if upcoming else min(last,today)
+    weeks = {}
+    if upcoming and days_from <= days_to:
+        monday = days_from - timedelta(days=days_from.weekday())
+        while monday <= days_to:
+            weeks[monday.isoformat()] = [0, 0]
+            monday += timedelta(days=7)
     if slots:
-        d = first
-        while d <= min(last, moment.date()):
+        d = days_from
+        while d <= days_to:
             busy[d.isoformat()] = cancel_dates[d.isoformat()] = 0
             d += timedelta(days=1)
         templates.update({f"S{i}": 0 for i in range(1, 7)})
     totals = dict(valid=0,cancelled=0,places=0,used=0,opened=0,teaching=0,closed=0,full=0,under=0)
     flags=[]
     for s in slots:
-        used,cancelled = s["used"],s["cancelled"]
+        used,cancelled = s["reserved"],s["cancelled"]
+        if upcoming:
+            d = day(s["slot_date"])
+            bucket = weeks[(d-timedelta(days=d.weekday())).isoformat()]
+            bucket[0] += used
+            bucket[1] += cancelled
         popular[f'{s["resource_code"]} · {s["resource_name"]}']+=used
         busy[s["slot_date"]]+=used
         templates[s["template"]]+=used
@@ -61,7 +54,7 @@ def report(actor_id, start, end, kind="", department="", week_start=None, week_e
         totals["cancelled"]+=cancelled
         if s["course_id"]:
             totals["teaching"]+=1
-        elif not s["is_open"]:
+        elif not s["is_open"] or (upcoming and not s["is_active"]):
             totals["closed"]+=1
         else:
             totals["opened"]+=1
@@ -74,18 +67,16 @@ def report(actor_id, start, end, kind="", department="", week_start=None, week_e
     n=totals["valid"]+totals["cancelled"]
     totals["utilisation"]=100*totals["used"]/totals["places"] if totals["places"] else None
     totals["cancellation_rate"]=100*totals["cancelled"]/n if n else None
-    groups = rows("""SELECT coalesce(p.name,'Unspecified') AS name,count(*) AS bookings,count(DISTINCT b.user_id) AS people
+    groups = rows(f"""SELECT coalesce(p.name,'Unspecified') AS name,count(*) AS bookings,count(DISTINCT b.user_id) AS people
         FROM bookings b JOIN slot_details s ON s.id=b.resource_slot_id JOIN users u ON u.id=b.user_id
         LEFT JOIN programmes p ON p.id=b.programme_id_at_booking
-        WHERE u.person_type='STUDENT' AND b.status_code IN ('BOOKED','COMPLETED')
-        AND s.slot_date BETWEEN ? AND ? AND (s.slot_date<? OR (s.slot_date=? AND s.end_min<=?))
-        AND (?='' OR s.type_id=?) AND (?='' OR s.department_id=?) GROUP BY p.id ORDER BY bookings DESC""",
-        (start,end,moment.date().isoformat(),moment.date().isoformat(),moment.hour*60+moment.minute,kind,kind,department,department))
+        WHERE u.person_type='STUDENT' AND {valid} AND {scope}
+        GROUP BY p.id ORDER BY bookings DESC""", params)
     suppressed=any(g["people"]<5 for g in groups)
     def peaks(counts):
         high=max(counts.values(),default=0)
         return [k for k,v in counts.items() if high and v==high]
-    return dict(totals=totals,popular=popular.most_common(),busy=sorted(busy.items()),
+    return dict(upcoming=upcoming,resource=resource,totals=totals,popular=popular.most_common(),busy=sorted(busy.items()),
                 templates=sorted(templates.items()),cancellations=sorted(cancel_dates.items()),
                 peak_days=peaks(busy),peak_templates=peaks(templates),weeks=weeks,flags=flags,
                 programmes=[] if suppressed else groups,suppressed=suppressed)

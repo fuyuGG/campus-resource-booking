@@ -14,7 +14,8 @@
 <div class="wide"><button>{{ 'Save changes' if item else 'Add '~noun }}</button></div></form>
 {% endmacro %}
 {% block content %}<div class="intro"><span class="kicker">Administration</span><h1>{{ noun|title }} catalogue</h1></div>
-<section class="panel"><h2>Add {{ noun }}</h2>{{ editor(none) }}</section>
+<button id="add-entry" type="button" data-open="add-modal">Add {{ noun }}</button>
+<dialog id="add-modal" class="create-modal" aria-labelledby="add-title"><div class="dialog-head"><h2 id="add-title">Add {{ noun }}</h2><button class="quiet" type="button" data-close>Close</button></div>{{ editor(none) }}</dialog>
 <div class="sectionhead"><h2>Catalogue entries</h2><span>{{ items|length }} entries</span></div>
 <div class="tablewrap"><table><thead><tr><th>Code</th><th>Name</th>{% if not course %}<th>Capacity</th>{% endif %}<th>Status</th><th>Manage</th></tr></thead><tbody>
 {% for item in items %}<tr><td><code>{{ item[code] }}</code></td><td>{{ item.name }}</td>{% if not course %}<td>{{ item.booking_capacity }}</td>{% endif %}<td>{{ 'Active' if item.is_active else 'Disabled' }}</td>

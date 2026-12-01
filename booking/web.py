@@ -11,6 +11,49 @@ from .rules import RuleError, at, availability, day, identity, lookup, number
 bp = Blueprint("web", __name__)
 
 
+# Only navigation filters belong in the session. Action IDs, versions and form tokens never do.
+FILTER_FIELDS = {
+    "resources": ("q","type","dept","date"), "slots": ("date",),
+    "bookings": ("q","resource","date","template","status"),
+    "admin_bookings": ("q","resource","date","template","status"),
+    "schedule": ("resource","date"),
+    "reports": ("start","end","type","dept","resource"),
+    "upcoming_reports": ("start","end","type","dept","resource"),
+}
+
+
+def filter_key():
+    return "/bookings" if request.endpoint == "web.admin_bookings" else request.path
+
+
+@bp.before_request
+def restore_filters():
+    endpoint = request.endpoint.rsplit(".", 1)[-1]
+    if g.user and request.method == "GET" and endpoint in FILTER_FIELDS and not request.args:
+        saved = session.get("filters", {}).get(filter_key())
+        if saved:
+            return redirect(url_for(request.endpoint, **(request.view_args or {}), **saved))
+
+
+@bp.after_request
+def remember_filters(response):
+    endpoint = request.endpoint.rsplit(".", 1)[-1]
+    fields = FILTER_FIELDS.get(endpoint)
+    report_page = endpoint in ("reports", "upcoming_reports")
+    if (g.get("user") and fields and request.method == "GET" and response.status_code == 200
+            and "move" not in request.args and (request.args or report_page)):
+        if report_page:
+            session["report_tab"] = endpoint
+        values = {k:request.args[k][:160] for k in fields if request.args.get(k)}
+        saved = dict(session.get("filters", {}))
+        saved[filter_key()] = values
+        slot_keys = [k for k in saved if k.endswith("/slots")]
+        for old in slot_keys[:-8]:
+            del saved[old]
+        session["filters"] = saved
+    return response
+
+
 def catalogues():
     return dict(types=rows("SELECT * FROM resource_types ORDER BY id"),
                 departments=rows("SELECT * FROM departments ORDER BY name"))
@@ -148,6 +191,8 @@ def bookings():
 @bp.post("/bookings/<int:key>/<action>")
 def change(key,action):
     f=request.form
+    if action == "cancel" and f.get("confirm") != "cancel":
+        raise RuleError("Confirm the booking cancellation first.", 400)
     if action=="delete" and f.get("confirm")!="yes":
         raise RuleError("Confirm that this future booking was created in error.",400)
     op.change(g.user["id"],key,f.get("version"),action,f.get("target"))
@@ -234,15 +279,28 @@ def schedule():
 
 @bp.get("/admin/reports")
 def reports():
-    uid=admin()["id"]
-    args=request.args
+    return reports_page(upcoming=False)
+
+
+@bp.get("/admin/reports/upcoming")
+def upcoming_reports():
+    return reports_page(upcoming=True)
+
+
+def reports_page(upcoming):
+    uid = admin()["id"]
+    args = request.args
     today = now().date()
-    start=args.get("start") or (today-timedelta(days=27)).isoformat()
-    end=args.get("end") or now().date().isoformat()
-    week_start = args.get("week_start") or today.isoformat()
-    week_end = args.get("week_end") or (today+timedelta(days=41)).isoformat()
-    data=report(uid,start,end,args.get("type",""),args.get("dept",""),week_start,week_end)
+    start = args.get("start") or (today if upcoming else today-timedelta(days=27)).isoformat()
+    end = args.get("end") or (today+timedelta(days=41) if upcoming else today).isoformat()
+    resource = args.get("resource", "")
+    data = report(uid,start,end,args.get("type",""),args.get("dept",""),resource,upcoming=upcoming)
     charts = report_charts(data)
-    plot_data = [{key: chart[key] for key in ("kind", "labels", "series")} for chart in charts]
-    return render_template("reports.html", charts=charts, plot_data=plot_data, start=start, end=end,
-                           week_start=week_start, week_end=week_end, **catalogues())
+    plot_data = [{key: chart[key] for key in ("kind","labels","series")} for chart in charts]
+    catalogue = rows("SELECT id,name,location,resource_code FROM resources ORDER BY location,name")
+    target = ".reports" if upcoming else ".upcoming_reports"
+    other_url = url_for(target)
+    if other_url not in session.get("filters", {}):
+        other_url = url_for(target, **{k:args[k] for k in ("type","dept","resource") if args.get(k)})
+    return render_template("reports.html", charts=charts,plot_data=plot_data,start=start,end=end,upcoming=upcoming,
+                           other_url=other_url,catalogue=catalogue,**catalogues())

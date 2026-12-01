@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% from 'forms.html' import token,move_fields with context %}{% block title %}{{ r.name }}{% endblock %}
-{% block content %}<a class="back" href="{{ url_for('web.resources',date=date,move=moving.id if moving else none,version=moving.version if moving else none) }}">← Resource directory</a>
+{% block content %}<a class="back" href="{{ url_for('web.resources',date=date,move=moving.id if moving else none,version=moving.version if moving else none) if moving else url_for('web.resources') }}">← Resource directory</a>
 <div class="intro"><span class="kicker">{{ r.resource_code }} · {{ r.location }}</span><h1>{{ r.name }}</h1><p>{{ r.description }}</p></div>
 {% if moving %}<p class="notice">Choose a new slot for booking #{{ moving.id }}. Its original place is held until confirmation.</p>{% endif %}
 <form class="filters compact">{{ move_fields(moving) }}<label>Booking date<input name="date" type="date" required value="{{ date }}"></label><button>Show slots</button></form>

@@ -76,7 +76,7 @@ class ReviewTests(unittest.TestCase):
         op.change(3,cancelled,1,"cancel")
         op.book(2,slots[-1][0],"Other")
         def current():
-            return report(1,"2026-11-30","2026-11-30","3","3","2026-12-01","2026-12-20")["weeks"]
+            return report(1,"2026-12-01","2026-12-20","3","3",upcoming=True)["weeks"]
         self.assertEqual(current(),{"2026-11-30":[1,1],"2026-12-07":[1,0],"2026-12-14":[0,0]})
         self.clock = self.clock.replace(hour=11)
         self.assertEqual(current()["2026-11-30"],[0,1])
@@ -87,7 +87,7 @@ class ReviewTests(unittest.TestCase):
         d = report(1,"2026-11-04","2026-12-01")
         specs = {c["title"]: c for c in report_charts(d)}
         self.assertEqual(specs["Resource demand"]["kind"],"bar")
-        for title in ("Demand by time slot","Demand by date","Cancellations by date","Weekly trend"):
+        for title in ("Demand by time slot","Demand by date","Cancellations by date"):
             self.assertEqual(specs[title]["kind"],"line")
         self.assertEqual(specs["Student programmes"]["kind"],"pie")
         self.assertGreaterEqual(len(specs["Student programmes"]["labels"]),3)
@@ -96,6 +96,29 @@ class ReviewTests(unittest.TestCase):
         hidden = next(c for c in report_charts(private) if c["kind"]=="pie")
         self.assertFalse(hidden["labels"])
         self.assertFalse(hidden["series"][0]["values"])
+
+    def test_scoped_upcoming_dashboard_and_filter_memory(self):
+        self.login()
+        report_url = "/admin/reports/upcoming?resource=5&start=2026-12-02&end=2026-12-02"
+        slot = one("SELECT id FROM resource_slots WHERE resource_id=5 AND slot_date='2026-12-02' LIMIT 1")[0]
+        key = op.book(2,slot,"Academic help")
+        data = report(1,"2026-12-02","2026-12-02",resource="5",upcoming=True)
+        self.assertEqual((data["totals"]["valid"], data["totals"]["places"]), (1,24))
+        self.assertTrue(data["suppressed"])
+        self.assertIn(b"Current booking rate",self.client.get(report_url).data)
+        self.assertIn(b"Not applicable for one resource",self.client.get(report_url).data)
+        history = self.client.get("/admin/reports?resource=2")
+        self.assertNotIn(b"Weekly trend",history.data)
+        restored = self.client.get("/admin/reports/upcoming",follow_redirects=True)
+        self.assertEqual(restored.request.args["resource"],"5")
+        self.assertEqual(restored.request.args["end"],"2026-12-02")
+        token = self.client.get("/bookings")
+        csrf = re.search(rb'name="csrf" value="([^"]+)"',token.data)[1].decode()
+        url = f"/bookings/{key}/cancel"
+        self.assertEqual(self.client.post(url,data=dict(csrf=csrf,version=1)).status_code,400)
+        self.client.post(url,data=dict(csrf=csrf,version=1,confirm="cancel"))
+        after = report(1,"2026-12-02","2026-12-02",resource="5",upcoming=True)
+        self.assertEqual((after["totals"]["valid"],after["totals"]["cancelled"]),(0,1))
 
     def test_existing_install_upgrade_keeps_user_edits_and_links(self):
         with tempfile.TemporaryDirectory() as folder:

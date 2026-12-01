@@ -125,7 +125,7 @@ class AcceptanceTests(unittest.TestCase):
         self.assertTrue(result["suppressed"])
         self.assertFalse(result["programmes"])
         empty=report(1,"2026-10-01","2026-10-21")
-        self.assertEqual(next(iter(empty["weeks"])), "2026-11-30")
+        self.assertFalse(empty["weeks"])
         self.assertIsNone(empty["totals"]["utilisation"])
         with self.assertRaises(RuleError):
             report(2,self.day,self.day)

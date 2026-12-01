@@ -29,3 +29,4 @@ dialog::backdrop{background:rgb(19 41 36 / 45%)}.retire-modal{width:min(460px,ca
 .empty-plot{padding:1.5rem 0}.plot{height:240px;position:relative;margin:.7rem 0}.plot.horizontal{height:max(230px,calc(27px * var(--label-count)))}
 .chart-data{max-width:none}.chart-data summary{font-size:.8rem;color:var(--green)}.chart-data .tablewrap{margin-top:.6rem;max-height:300px;overflow:auto}
 @media(max-width:720px){.report-filters{grid-template-columns:1fr}.drawer{border-radius:0}.drawer .formgrid{grid-template-columns:1fr}.allocation{align-items:flex-start;flex-wrap:wrap}.plot{height:220px}.sectionhead{flex-wrap:wrap}.sectionhead span{overflow-wrap:anywhere}}
+.report-tabs{display:flex;gap:.3rem;flex-wrap:wrap;margin:0 0 1rem}.report-tabs a{border:1px solid var(--line)}.report-tabs [aria-current=page]{background:var(--green);color:white}.create-modal{width:min(650px,95vw);padding:1.5rem}.create-modal .dialog-head{margin-bottom:1rem}

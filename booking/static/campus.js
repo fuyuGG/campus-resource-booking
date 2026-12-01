@@ -49,3 +49,9 @@ document.querySelectorAll("[popovertarget]").forEach(button => {
     panel.style.top = Math.max(12, Math.min(box.bottom + 5, innerHeight - 210)) + "px";
   });
 });
+
+for (const trigger of document.querySelectorAll("[data-open]")) {
+  const dialog = document.getElementById(trigger.dataset.open);
+  trigger.addEventListener("click", () => dialog.showModal());
+  dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+}

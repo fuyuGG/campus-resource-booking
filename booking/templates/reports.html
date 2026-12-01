@@ -2,13 +2,13 @@
 {% block title %}Usage reports{% endblock %}
 {% block scripts %}<script defer src="{{ url_for('static',filename='vendor/chart.umd.js') }}"></script><script defer src="{{ url_for('static',filename='charts.js') }}"></script>{% endblock %}
 {% block content %}<div class="intro"><span class="kicker">Administration</span><h1>Usage reports</h1><p>Explore historical usage and the outlook for upcoming reservations.</p></div>
+<nav class="report-tabs" aria-label="Reporting period"><a href="{{ other_url if upcoming else request.full_path }}" {{ 'aria-current=page' if not upcoming }}>Historical</a><a href="{{ request.full_path if upcoming else other_url }}" {{ 'aria-current=page' if upcoming }}>Upcoming</a></nav>
 <form class="filters report-filters" method="get">
-<fieldset><legend>Historical usage</legend><label>From<input type="date" name="start" required value="{{ start }}"></label><label>Through<input type="date" name="end" required value="{{ end }}"></label></fieldset>
-<fieldset><legend>Upcoming weekly trend</legend><label>From<input type="date" name="week_start" required value="{{ week_start }}"></label><label>Through<input type="date" name="week_end" required value="{{ week_end }}"></label></fieldset>
+<fieldset><legend>{{ 'Upcoming reservations' if upcoming else 'Historical usage' }}</legend><label>From<input type="date" name="start" required value="{{ start }}"></label><label>Through<input type="date" name="end" required value="{{ end }}"></label></fieldset>
+<label>Resource / location<select name="resource" aria-label="Resource / location"><option value="">All resources and locations</option>{% for row in catalogue %}<option value="{{ row.id }}" {{ 'selected' if request.args.get('resource')==row.id|string }}>{{ row.name }} · {{ row.location }} · {{ row.resource_code }}</option>{% endfor %}</select></label>
 {{ filter_select('type','Types',types) }}{{ filter_select('dept','Departments',departments) }}<noscript><button>Apply filters</button></noscript></form>
-<div class="sectionhead"><h2>Historical usage</h2><span>Ended slots · {{ start }} – {{ end }}</span></div>
+<div class="sectionhead"><h2>{{ 'Upcoming reservations' if upcoming else 'Historical usage' }}</h2><span>{{ 'Future starts' if upcoming else 'Ended slots' }} · {{ start }} – {{ end }}</span></div>
 <div class="reportgrid">{% for c in charts %}
-{% if c.title=='Weekly trend' %}</div><div class="sectionhead"><h2>Upcoming reservations</h2><span>{{ week_start }} – {{ week_end }}</span></div><div class="forecast-grid">{% endif %}
 <section class="panel chart-panel" data-chart-index="{{ loop.index0 }}"><h3 id="chart-title-{{ loop.index }}">{{ c.title }}</h3>
 {% if c.note %}<p class="chart-note">{{ c.note }}</p>{% endif %}
 {% if c.labels %}<div class="plot {{ 'horizontal' if c.kind=='bar' else '' }}" {% if c.kind=='bar' %}style="--label-count:{{ c.labels|length }}"{% endif %}>
