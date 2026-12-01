@@ -17,7 +17,11 @@
 {% if user.role=='ADMIN' %}<details><summary>Delete mistaken booking</summary><p>Remove this record permanently if it was entered in error. An audit event is retained.</p><form class="stack" action="{{ url_for('web.change',key=b.id,action='delete',**return_filters) }}" method="post">{{ token() }}<input type="hidden" name="version" value="{{ b.version }}"><label class="check"><input type="checkbox" required name="confirm" value="yes"> This booking was created in error</label><button class="danger">Delete booking</button></form></details>{% endif %}
 {% elif user.role=='ADMIN' and at(b,'end_min')<=moment %}<form action="{{ url_for('web.change',key=b.id,action='complete',**return_filters) }}" method="post">{{ token() }}<input type="hidden" name="version" value="{{ b.version }}"><button>Record completion</button></form>{% endif %}
 {% elif user.role=='ADMIN' and b.status_code=='CANCELLED' and at(b,'start_min')>moment %}
-<form action="{{ url_for('web.change',key=b.id,action='restore',**return_filters) }}" method="post">{{ token() }}<input type="hidden" name="version" value="{{ b.version }}"><button>Restore booking</button></form>{% endif %}</div></article>
+<button type="button" popovertarget="restore-{{ b.id }}">Restore booking</button>
+<div class="popconfirm" id="restore-{{ b.id }}" popover role="group" aria-label="Confirm booking restoration">
+<strong>Restore booking #{{ b.id }}?</strong><p>{{ b.display_name }} · {{ b.resource_name }} · {{ b.slot_date }} · {{ hours(b.start_min) }}–{{ hours(b.end_min) }}. Restoring reserves one place in the original slot.</p>
+<div class="inline"><button class="quiet" type="button" popovertarget="restore-{{ b.id }}" popovertargetaction="hide">Keep cancelled</button>
+<form action="{{ url_for('web.change',key=b.id,action='restore',**return_filters) }}" method="post">{{ token() }}<input type="hidden" name="version" value="{{ b.version }}"><button name="confirm" value="restore">Confirm restoration</button></form></div></div>{% endif %}</div></article>
 {% else %}<div class="panel"><h3>No matching bookings</h3><a href="{{ url_for('web.resources') }}">Find a resource →</a></div>{% endfor %}
 {% if pages>1 %}<nav class="pagination" aria-label="Booking pages">
 {% if page>1 %}<a href="{{ url_for(request.endpoint,page=page-1,**page_filters) }}">Previous</a>{% endif %}

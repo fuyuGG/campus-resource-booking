@@ -191,6 +191,8 @@ def bookings():
 @bp.post("/bookings/<int:key>/<action>")
 def change(key,action):
     f=request.form
+    if action == "restore" and f.get("confirm") != "restore":
+        raise RuleError("Confirm the booking restoration first.", 400)
     if action == "cancel" and f.get("confirm") != "cancel":
         raise RuleError("Confirm the booking cancellation first.", 400)
     if action=="delete" and f.get("confirm")!="yes":

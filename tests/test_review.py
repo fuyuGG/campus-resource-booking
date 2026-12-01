@@ -130,7 +130,7 @@ class ReviewTests(unittest.TestCase):
         before = dict(one("SELECT * FROM bookings WHERE id=?", (key,)))
         other = op.book(3,slot,"Other")
         url = f"/bookings/{key}/restore?resource=5&status=CANCELLED"
-        response = self.client.post(url,data=dict(csrf=csrf,version=2),follow_redirects=True)
+        response = self.client.post(url,data=dict(csrf=csrf,version=2,confirm="restore"),follow_redirects=True)
         self.assertEqual(response.request.args["status"],"CANCELLED")
         self.assertIn(b'role="alert"', response.data)
         self.assertIn(b"The original slot is full",response.data)
@@ -139,7 +139,10 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(RuleError) as denied:
             op.change(2,key,2,"restore")
         self.assertEqual(denied.exception.status,403)
-        result = self.client.post(url,data=dict(csrf=csrf,version=2),follow_redirects=True)
+        unconfirmed = self.client.post(url,data=dict(csrf=csrf,version=2))
+        self.assertEqual(unconfirmed.status_code,400)
+        self.assertEqual(dict(one("SELECT * FROM bookings WHERE id=?", (key,))),before)
+        result = self.client.post(url,data=dict(csrf=csrf,version=2,confirm="restore"),follow_redirects=True)
         self.assertIn(b"restored to its original slot",result.data)
         b = one("SELECT * FROM bookings WHERE id=?", (key,))
         self.assertEqual((b["status_code"],b["version"],b["cancelled_at_utc"]),("BOOKED",3,None))
