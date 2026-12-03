@@ -17,4 +17,12 @@
 <tbody>{% for label in c.labels %}{% set n=loop.index0 %}<tr><th scope="row">{{ label }}</th>{% for s in c.series %}<td>{{ s['values'][n] }}</td>{% endfor %}{% if c.detail %}<td>{{ c.detail['values'][n] }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div></details>
 {% if c.flag_rows %}<details class="chart-data"><summary>View flagged slots</summary><div class="tablewrap"><table><thead><tr>{% for h in ['Date','Slot','Resource','Reserved','Places','Flag'] %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for row in c.flag_rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></details>{% endif %}
 {% else %}<p class="empty-plot">{{ c.empty }}</p>{% endif %}</section>{% endfor %}</div>
+<section class="panel weekday-map"><h2>Weekday × time slot</h2>
+{% if busiest %}<p class="peak-day"><strong>{{ busiest|join(' / ') }}</strong> · {{ peak }} reservations{{ ' each' if busiest|length>1 }} across the selected dates</p>
+{% else %}<p>No bookings in this period.</p>{% endif %}
+<p class="chart-note">Darker cells mean more reservations. Each cell shows reserved / open places. A dash means no places opened.</p>
+<div class="tablewrap"><table><thead><tr><th>Weekday</th>{% for h in ['09–11','11–13','14–16','16–18','18–20','20–22'] %}<th>{{ h }}</th>{% endfor %}<th>Total booked</th></tr></thead><tbody>
+{% for row in weekday_slots %}{% set n=loop.index0 %}<tr><th scope="row">{{ weekday_names[n] }}</th>
+{% for booked,opened in row %}{% set level=0 if not booked else 1+(3*booked//heat_scale) %}<td class="{{ 'heat-'~level if opened else 'heat-closed' }}">{{ (booked|string~' / '~opened|string) if opened else '—' }}</td>{% endfor %}
+<td class="{{ 'peak-total' if peak and day_totals[n]==peak }}">{{ day_totals[n] }}</td></tr>{% endfor %}</tbody></table></div></section>
 <script type="application/json" id="chart-source">{{ plot_data|tojson }}</script>{% endblock %}

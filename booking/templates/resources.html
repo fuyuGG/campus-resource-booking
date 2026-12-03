@@ -2,11 +2,12 @@
 {% block content %}<div class="intro"><span class="kicker">Campus directory</span><h1>{{ 'Choose a new slot' if moving else 'Find a resource' }}</h1>
 <p>{% if moving %}Rescheduling booking #{{ moving.id }}. Your original place is held until you confirm the move.{% else %}Explore study spaces, equipment and academic support by date.{% endif %}</p></div>
 <form method="get" class="filters">{{ move_fields(moving) }}<label>Search resources<input name="q" placeholder="Name or resource code" value="{{ request.args.get('q','') }}"></label>
-<label>Booking date<input type="date" required name="date" value="{{ date }}"></label>{{ filter_select('type','Types',types) }}{{ filter_select('dept','Departments',departments) }}<button>Apply filters</button></form>
+<label>Booking date<input type="date" required name="date" value="{{ date }}"></label>{{ filter_select('type','Types',types) }}{{ filter_select('dept','Departments',departments) }}<label>Time slot<select name="slot"><option value="">All slots</option>{% for t in templates %}<option value="{{ t.code }}" {{ 'selected' if t.code==selected }}>{{ t.code }} · {{ hours(t.start_min) }}–{{ hours(t.end_min) }}</option>{% endfor %}</select></label>
+<label>Availability<select name="available"><option value="">All resources</option><option value="1" {{ 'selected' if request.args.get('available')=='1' }}>Only with places</option></select></label><button>Apply filters</button></form>
 <div class="sectionhead"><h2>Resource directory</h2><span>{{ items|length }} results</span></div>
 <div class="cards">
 {% for r in items %}<article class="card kind-{{ r.kind_code }}"><div class="strip"><span>{{ r.kind }}</span><code>{{ r.resource_code }}</code></div>
 <div class="cardbody"><h3>{{ r.name }}</h3><p class="location">{{ r.location }}</p><p>{{ r.description }}</p>
-<div class="cardfoot"><span class="status {{ 'good' if available.get(r.id) }}">{{ available.get(r.id,0) }} bookable slots</span>
-<a href="{{ url_for('web.slots',key=r.id,date=date,move=moving.id if moving else none,version=moving.version if moving else none) }}">View slots <span aria-hidden="true">→</span></a></div></div></article>
+<div class="cardfoot"><span class="status {{ 'good' if available.get(r.id) }}">{% if selected %}{{ selected }} · {{ remaining.get(r.id,0) }} places left{% else %}{{ available.get(r.id,0) }} bookable slots{% endif %}</span>
+<a href="{{ url_for('web.slots',key=r.id,date=date,move=moving.id if moving else none,version=moving.version if moving else none,_anchor=selected or none) }}">{{ ("Book "~selected if remaining.get(r.id) else "View "~selected) if selected else "View slots" }} <span aria-hidden="true">→</span></a></div></div></article>
 {% else %}<p>No resources match these filters.</p>{% endfor %}</div>{% endblock %}

@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from .db import audit, db, now, one, stamp, write
-from .rules import REASONS, RuleError, at, availability, dates, identity, lookup, number, required
+from .rules import REASONS, RuleError, at, availability, dates, hours, capacity_limit, identity, lookup, number, required
 
 
 def save_resource(actor_id, data, key=None):
@@ -11,6 +11,8 @@ def save_resource(actor_id, data, key=None):
         kind = lookup("resource_types", data.get("type_id"))
         dept = lookup("departments", data.get("department_id"))
         cap = number(data.get("booking_capacity") or kind["default_capacity"], "capacity")
+        if cap > capacity_limit(kind["code"]):
+            raise RuleError(f"{kind['name']} capacity cannot exceed {capacity_limit(kind['code'])}.", 400)
         if kind["exclusive"] and cap != 1:
             raise RuleError("An exclusive resource has exactly one reservable place.")
         if old and old["type_id"] != kind["id"] and one("SELECT 1 FROM resource_slots WHERE resource_id=?", (key,)):
@@ -28,13 +30,33 @@ def save_resource(actor_id, data, key=None):
         return key
 
 
+class StaleSchedule(RuleError):
+    pass
+
+
+def complete_ended_bookings():
+    """Materialise ended reservations on access without a background scheduler."""
+    moment = now()
+    args = (moment.date().isoformat(), moment.date().isoformat(), moment.hour*60+moment.minute)
+    due = """status_code='BOOKED' AND resource_slot_id IN (
+        SELECT s.id FROM resource_slots s JOIN time_slots t ON t.id=s.time_slot_id
+        WHERE s.slot_date<? OR (s.slot_date=? AND t.end_min<=?))"""
+    if one("SELECT 1 FROM bookings WHERE " + due + " LIMIT 1", args):
+        with write() as conn:
+            conn.execute("UPDATE bookings SET status_code='COMPLETED',version=version+1,updated_at_utc=? WHERE "
+                         + due, (stamp(), *args))
+
+
 class OutstandingBookings(RuleError):
     pass
 
 
 def unfinished_count(key):
-    return one("""SELECT count(*) FROM bookings b JOIN resource_slots s ON s.id=b.resource_slot_id
-               WHERE s.resource_id=? AND b.status_code='BOOKED'""", (key,))[0]
+    moment = now()
+    return one("""SELECT count(*) FROM bookings b JOIN slot_details s ON s.id=b.resource_slot_id
+               WHERE s.resource_id=? AND b.status_code='BOOKED' AND
+               (s.slot_date>? OR (s.slot_date=? AND s.end_min>?))""",
+               (key,moment.date().isoformat(),moment.date().isoformat(),moment.hour*60+moment.minute))[0]
 
 
 def remove_allocation(actor_id, course_id, slot_id):
@@ -45,7 +67,7 @@ def remove_allocation(actor_id, course_id, slot_id):
             raise RuleError("The teaching allocation has changed. Refresh the course to see its current timetable.")
         if at(slot, "start_min") <= now():
             raise RuleError("A teaching allocation cannot be removed after its slot has started.")
-        conn.execute("UPDATE resource_slots SET course_id=NULL WHERE id=? AND course_id=?", (slot_id, course_id))
+        conn.execute("UPDATE resource_slots SET course_id=NULL,version=version+1 WHERE id=? AND course_id=?", (slot_id, course_id))
         audit(actor, "REMOVE_TEACHING", "slot", slot_id)
 
 
@@ -98,6 +120,10 @@ def publish(actor_id, resource_ids, start, end, template_ids):
         resources = [lookup("resources", k) for k in set(resource_ids)]
         templates = [lookup("time_slots", k) for k in set(template_ids)]
         moment = now()
+        for resource in resources:
+            kind = lookup("resource_types",resource["type_id"])
+            if resource["booking_capacity"] > capacity_limit(kind["code"]):
+                raise RuleError(f"Correct the capacity of {resource['resource_code']} before publishing.")
         if first < moment.date() or any(not r["is_active"] for r in resources):
             raise RuleError("Choose active resources and current or future dates.")
         created = 0
@@ -116,14 +142,20 @@ def publish(actor_id, resource_ids, start, end, template_ids):
         return created
 
 
-def edit_slot(actor_id, key, capacity, is_open, course_id):
+def edit_slot(actor_id, key, capacity, is_open, course_id, version=None):
     with write() as conn:
         actor = identity(actor_id, admin=True)
         s = lookup("slot_details", key)
+        if version is not None and number(version, "schedule version") != s["version"]:
+            raise StaleSchedule("Schedule updated. Review the refreshed settings before retrying: "
+                            f"{'Open' if s['is_open'] else 'Closed'}, capacity {s['capacity']}, "
+                            f"course {s['course_id'] or 'none'}.")
         if at(s, "start_min") <= now() or not s["is_active"]:
             raise RuleError("Only future slots of active resources can be changed.")
         cap = number(capacity, "capacity")
         kind = lookup("resource_types", s["type_id"])
+        if cap > capacity_limit(kind["code"]):
+            raise RuleError(f"{kind['name']} capacity cannot exceed {capacity_limit(kind['code'])}.", 400)
         if kind["exclusive"] and cap != 1:
             raise RuleError("An exclusive resource has exactly one reservable place.")
         if cap < s["used"]:
@@ -135,7 +167,7 @@ def edit_slot(actor_id, key, capacity, is_open, course_id):
             raise RuleError("Choose an active course.")
         if s["used"] and (course or not is_open):
             raise RuleError("Resolve existing reservations before closing or assigning teaching.")
-        conn.execute("UPDATE resource_slots SET capacity=?,is_open=?,course_id=? WHERE id=?",
+        conn.execute("UPDATE resource_slots SET capacity=?,is_open=?,course_id=?,version=version+1 WHERE id=?",
                      (cap, is_open, course["id"] if course else None, key))
         audit(actor, "EDIT", "slot", key)
 
@@ -144,11 +176,21 @@ class SlotFull(RuleError):
     pass
 
 
-def check_place(slot_id, uid):
+def check_overlap(s, uid, exclude=0):
+    conflict = one("""SELECT d.*, b.id AS booking_id FROM bookings b
+        JOIN slot_details d ON d.id=b.resource_slot_id WHERE b.user_id=? AND b.id<>?
+        AND b.status_code IN ('BOOKED','COMPLETED') AND d.slot_date=?
+        AND d.start_min<? AND d.end_min>? ORDER BY d.start_min,b.id LIMIT 1""",
+        (uid,exclude,s["slot_date"],s["end_min"],s["start_min"]))
+    if conflict:
+        raise RuleError(f"This member already has booking #{conflict['booking_id']} for "
+                        f"{conflict['resource_name']} ({conflict['resource_code']}), {conflict['slot_date']} "
+                        f"{hours(conflict['start_min'])}–{hours(conflict['end_min'])}.")
+
+
+def check_place(slot_id, uid, exclude=0):
     s = lookup("slot_details", slot_id)
-    if one("""SELECT 1 FROM bookings WHERE user_id=? AND resource_slot_id=?
-           AND status_code IN ('BOOKED','COMPLETED')""", (uid, slot_id)):
-        raise RuleError("This member already holds a place in that slot.")
+    check_overlap(s, uid, exclude)
     state = availability(s)
     if state == "Full":
         raise SlotFull("That slot cannot be booked (Full).")
@@ -173,7 +215,7 @@ def book(actor_id, slot_id, reason, owner_id=None):
         return key
 
 
-def change(actor_id, key, version, action, target=None):
+def change(actor_id, key, version, action, target=None, *, reason=None, owner_id=None):
     with write() as conn:
         actor = identity(actor_id, admin=action in ("complete","delete","restore"))
         b = lookup("bookings", key)
@@ -208,8 +250,23 @@ def change(actor_id, key, version, action, target=None):
                 target = number(target, "target slot")
                 if target == s["id"]:
                     return
-                check_place(target, b["user_id"])
+                check_place(target, b["user_id"], key)
                 conn.execute("UPDATE bookings SET resource_slot_id=?,updated_at_utc=?,version=version+1 WHERE id=?", (target,ts,key))
+            elif action == "edit":
+                if reason not in REASONS:
+                    raise RuleError("Choose a booking reason.", 400)
+                if owner_id is not None and actor["role"] != "ADMIN":
+                    raise RuleError("Only administrators can change the booking owner.", 403)
+                uid = number(owner_id) if owner_id is not None else b["user_id"]
+                programme = b["programme_id_at_booking"]
+                if uid != b["user_id"]:
+                    owner = identity(uid)
+                    check_overlap(s, uid, key)
+                    programme = owner["programme_id"]
+                conn.execute("""INSERT INTO booking_edits(booking_id,actor_id,old_owner,new_owner,old_reason,new_reason,changed_at)
+                                VALUES(?,?,?,?,?,?,?)""",(key,actor_id,b["user_id"],uid,b["reason_code"],reason,ts))
+                conn.execute("""UPDATE bookings SET reason_code=?,user_id=?,programme_id_at_booking=?,
+                             updated_at_utc=?,version=version+1 WHERE id=?""",(reason,uid,programme,ts,key))
             elif action == "delete":
                 conn.execute("DELETE FROM bookings WHERE id=?", (key,))
             else:

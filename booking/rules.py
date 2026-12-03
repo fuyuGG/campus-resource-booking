@@ -11,6 +11,10 @@ class RuleError(Exception):
         self.status = status
 
 
+def capacity_limit(code):
+    return {"STUDY":200, "LAB":200, "GROUP":1, "EQUIP":1, "HELP":20}[code]
+
+
 def required(value, label, limit=160):
     value = (value or "").strip()
     if not value or len(value) > limit:

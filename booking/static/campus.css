@@ -31,3 +31,7 @@ dialog::backdrop{background:rgb(19 41 36 / 45%)}.retire-modal{width:min(460px,ca
 @media(max-width:720px){.report-filters{grid-template-columns:1fr}.drawer{border-radius:0}.drawer .formgrid{grid-template-columns:1fr}.allocation{align-items:flex-start;flex-wrap:wrap}.plot{height:220px}.sectionhead{flex-wrap:wrap}.sectionhead span{overflow-wrap:anywhere}}
 .report-tabs{display:flex;gap:.3rem;flex-wrap:wrap;margin:0 0 1rem}.report-tabs a{border:1px solid var(--line)}.report-tabs [aria-current=page]{background:var(--green);color:white}.create-modal{width:min(650px,95vw);padding:1.5rem}.create-modal .dialog-head{margin-bottom:1rem}
 .error-toast{position:fixed;z-index:10;top:1rem;right:1rem;max-width:min(28rem,calc(100vw - 2rem));display:flex;align-items:center;gap:1rem;background:#fff7f2;color:#652e22;padding:.85rem 1rem;border:1px solid #bd8371;border-left:4px solid #963d31;border-radius:6px;box-shadow:0 4px 24px #13292433}
+
+.weekday-map .peak-day{background:#e4f1e5;border-left:4px solid #24604a;padding:.8rem}.peak-day strong{font-size:1.3rem}
+.weekday-map table{border-collapse:separate;border-spacing:3px}.weekday-map td{text-align:center;border:0;border-radius:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.heat-closed{background:#eceeea;color:#555}.heat-0{background:#f1f8ef}.heat-1{background:#cce6cc}.heat-2{background:#96c5a0}.heat-3{background:#397451;color:white}.heat-4,.peak-total{background:#164b39;color:white;font-weight:700}

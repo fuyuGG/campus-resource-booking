@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS resource_slots (
  capacity INTEGER NOT NULL CHECK(capacity>0), course_id INTEGER REFERENCES courses,
  UNIQUE(resource_id,slot_date,time_slot_id)
 );
+CREATE TABLE IF NOT EXISTS booking_edits (
+ id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL, actor_id INTEGER NOT NULL REFERENCES users,
+ old_owner INTEGER NOT NULL REFERENCES users, new_owner INTEGER NOT NULL REFERENCES users,
+ old_reason TEXT NOT NULL, new_reason TEXT NOT NULL, changed_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS booking_statuses (code TEXT PRIMARY KEY, label TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS bookings (
  id INTEGER PRIMARY KEY AUTOINCREMENT, resource_slot_id INTEGER NOT NULL REFERENCES resource_slots,

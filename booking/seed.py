@@ -57,5 +57,5 @@ def seed():
                 for t in range(1,7):
                     s = slot(r,offset,t,cap,opened=int(not (r==4 and t==6)),course=1 if r==2 and t==3 else None)
                     if offset==1 and t==1 and r in (1,3):
-                        reserve(s,4,"BOOKED",ts)
+                        reserve(s,4 if r==1 else 5,"BOOKED",ts)
         expand_demo(c)

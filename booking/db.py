@@ -33,6 +33,9 @@ def close(_error=None):
 
 def init():
     db().executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+    with write() as conn:
+        if "version" not in {r["name"] for r in conn.execute("PRAGMA table_info(resource_slots)")}:
+            conn.execute("ALTER TABLE resource_slots ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
 
 
 @contextmanager

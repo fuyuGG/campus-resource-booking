@@ -53,6 +53,7 @@ def expand_demo(conn):
     course_id = course.lastrowid if course.rowcount else None
     rng = Random(94415)
     moment = now()
+    occupied = {}
     for code, name, kind, department, location, description, capacity in EXTRA:
         cur = conn.execute("""INSERT INTO resources(resource_code,name,type_id,department_id,location,description,booking_capacity)
             VALUES(?,?,?,?,?,?,?) ON CONFLICT(resource_code) DO NOTHING""",
@@ -78,9 +79,12 @@ def expand_demo(conn):
                 if start <= moment < start + timedelta(hours=2):
                     continue
                 active = "COMPLETED" if start + timedelta(hours=2) <= moment else "BOOKED"
-                count = rng.randint(0, min(len(people), capacity))
-                cancelled = int(rng.random() < 0.32 and count < len(people))
-                selected = rng.sample(people, count + cancelled)
+                busy = occupied.setdefault((date,template),set())
+                available = [person for person in people if person[0] not in busy]
+                count = rng.randint(0, min(len(available), capacity))
+                cancelled = int(rng.random() < 0.32 and count < len(available))
+                selected = rng.sample(available, count + cancelled)
+                busy.update(uid for uid, _ in selected[:count])
                 for index, (uid, programme) in enumerate(selected):
                     status = "CANCELLED" if index >= count else active
                     created = min(start - timedelta(days=rng.randint(1, 7)), moment - timedelta(days=1))

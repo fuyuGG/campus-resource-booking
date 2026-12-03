@@ -1,11 +1,20 @@
 from collections import Counter
 from datetime import timedelta
 
-from .db import now, rows
+from .db import db, now, rows
 from .rules import dates, day, identity
 
 
 def report(actor_id, start, end, kind="", department="", resource="", *, upcoming=False):
+    conn = db()
+    if conn.in_transaction:
+        return _report(actor_id,start,end,kind,department,resource,upcoming)
+    with conn:
+        conn.execute("BEGIN")
+        return _report(actor_id,start,end,kind,department,resource,upcoming)
+
+
+def _report(actor_id,start,end,kind,department,resource,upcoming):
     identity(actor_id, admin=True)
     first, last = dates(start, end)
     moment = now()
@@ -31,11 +40,13 @@ def report(actor_id, start, end, kind="", department="", resource="", *, upcomin
         while monday <= days_to:
             weeks[monday.isoformat()] = [0, 0]
             monday += timedelta(days=7)
+    daily_open, daily_closed, open_slots = Counter(), Counter(), Counter()
+    weekday_slots = [[[0,0] for _ in range(6)] for _ in range(7)]
+    d = days_from
+    while d <= days_to:
+        busy[d.isoformat()] = cancel_dates[d.isoformat()] = 0
+        d += timedelta(days=1)
     if slots:
-        d = days_from
-        while d <= days_to:
-            busy[d.isoformat()] = cancel_dates[d.isoformat()] = 0
-            d += timedelta(days=1)
         templates.update({f"S{i}": 0 for i in range(1, 7)})
     totals = dict(valid=0,cancelled=0,places=0,used=0,opened=0,teaching=0,closed=0,full=0,under=0)
     flags=[]
@@ -52,11 +63,18 @@ def report(actor_id, start, end, kind="", department="", resource="", *, upcomin
         cancel_dates[s["slot_date"]]+=cancelled
         totals["valid"]+=used
         totals["cancelled"]+=cancelled
+        if s["course_id"] or not s["is_open"] or (upcoming and not s["is_active"]):
+            daily_closed[s["slot_date"]] += s["capacity"]
         if s["course_id"]:
             totals["teaching"]+=1
         elif not s["is_open"] or (upcoming and not s["is_active"]):
             totals["closed"]+=1
         else:
+            daily_open[s["slot_date"]] += s["capacity"]
+            open_slots[s["resource_code"]] += 1
+            cell = weekday_slots[day(s["slot_date"]).weekday()][int(s["template"][1:])-1]
+            cell[0] += used
+            cell[1] += s["capacity"]
             totals["opened"]+=1
             totals["places"]+=s["capacity"]
             totals["used"]+=used
@@ -76,7 +94,8 @@ def report(actor_id, start, end, kind="", department="", resource="", *, upcomin
     def peaks(counts):
         high=max(counts.values(),default=0)
         return [k for k,v in counts.items() if high and v==high]
-    return dict(upcoming=upcoming,resource=resource,totals=totals,popular=popular.most_common(),busy=sorted(busy.items()),
+    return dict(daily_open=daily_open,daily_closed=daily_closed,open_slots=open_slots,weekday_slots=weekday_slots,
+                upcoming=upcoming,resource=resource,totals=totals,popular=popular.most_common(),busy=sorted(busy.items()),
                 templates=sorted(templates.items()),cancellations=sorted(cancel_dates.items()),
                 peak_days=peaks(busy),peak_templates=peaks(templates),weeks=weeks,flags=flags,
                 programmes=[] if suppressed else groups,suppressed=suppressed)

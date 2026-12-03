@@ -5,7 +5,7 @@
 <form class="filters compact">{{ move_fields(moving) }}<label>Booking date<input name="date" type="date" required value="{{ date }}"></label><button>Show slots</button></form>
 <div class="sectionhead"><h2>Daily timetable</h2><span>Lunch break 13:00–14:00</span></div>
 <div class="slotlist">{% for s in slots %}{% set state=availability(s) %}{% set can=state in ('Available','Places available') %}
-<article class="slot"><div class="slotinfo"><code>{{ s.code }}</code><div><h3>{{ hours(s.start_min) }}–{{ hours(s.end_min) }}</h3>
+<article class="slot" id="{{ s.code }}"><div class="slotinfo"><code>{{ s.code }}</code><div><h3>{{ hours(s.start_min) }}–{{ hours(s.end_min) }}</h3>
 <span class="status {{ 'good' if can }}">{{ state }}</span>{% if can %}<small> {{ s.capacity-s.used }} of {{ s.capacity }} places left</small>{% endif %}</div></div>
 {% if can %}{% if moving %}<form method="post" action="{{ url_for('web.change',key=moving.id,action='reschedule') }}">{{ token() }}<input type="hidden" name="version" value="{{ moving.version }}"><input type="hidden" name="target" value="{{ s.id }}"><button>Move to {{ s.code }}</button></form>
 {% else %}<form class="inline" method="post" action="{{ url_for('web.book') }}">{{ token() }}<input type="hidden" name="slot_id" value="{{ s.id }}">

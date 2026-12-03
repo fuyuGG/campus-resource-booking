@@ -47,7 +47,12 @@ class ReviewTests(unittest.TestCase):
         self.assertIn(b'View unfinished bookings',after.data)
         self.assertEqual(one("SELECT is_active FROM resources WHERE id=5")[0],1)
         self.clock += timedelta(days=5)
-        self.assertEqual(op.unfinished_count(5),1)
+        self.assertEqual(op.unfinished_count(5),0)
+        self.client.get("/bookings")
+        before = report(1,"2026-12-02","2026-12-02",resource="5")
+        op.retire_resource(1,5)
+        self.assertEqual(one("SELECT status_code FROM bookings WHERE resource_slot_id=?",(slot,))[0],"COMPLETED")
+        self.assertEqual(report(1,"2026-12-02","2026-12-02",resource="5")["totals"],before["totals"])
 
     def test_course_editor_and_confirmed_removal(self):
         csrf = self.login()

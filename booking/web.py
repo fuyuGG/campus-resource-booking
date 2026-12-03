@@ -6,16 +6,16 @@ from . import operations as op
 from .db import now, one, rows
 from .reports import report
 from .charts import report_charts
-from .rules import RuleError, at, availability, day, identity, lookup, number
+from .rules import RuleError, at, availability, capacity_limit, day, identity, lookup, number
 
 bp = Blueprint("web", __name__)
 
 
 # Only navigation filters belong in the session. Action IDs, versions and form tokens never do.
 FILTER_FIELDS = {
-    "resources": ("q","type","dept","date"), "slots": ("date",),
-    "bookings": ("q","resource","date","template","status"),
-    "admin_bookings": ("q","resource","date","template","status"),
+    "resources": ("q","type","dept","date","slot","available"), "slots": ("date",),
+    "bookings": ("q","resource","date","template","status","pending"),
+    "admin_bookings": ("q","resource","date","template","status","pending"),
     "schedule": ("resource","date"),
     "reports": ("start","end","type","dept","resource"),
     "upcoming_reports": ("start","end","type","dept","resource"),
@@ -28,6 +28,8 @@ def filter_key():
 
 @bp.before_request
 def restore_filters():
+    if g.user:
+        op.complete_ended_bookings()
     endpoint = request.endpoint.rsplit(".", 1)[-1]
     if g.user and request.method == "GET" and endpoint in FILTER_FIELDS and not request.args:
         saved = session.get("filters", {}).get(filter_key())
@@ -55,7 +57,7 @@ def remember_filters(response):
 
 
 def catalogues():
-    return dict(types=rows("SELECT * FROM resource_types ORDER BY id"),
+    return dict(capacity_limit=capacity_limit,types=rows("SELECT * FROM resource_types ORDER BY id"),
                 departments=rows("SELECT * FROM departments ORDER BY name"))
 
 
@@ -114,11 +116,21 @@ def resources():
         (g.user["role"],args.get("type",""),args.get("type",""),args.get("dept",""),args.get("dept",""),
         "%"+args.get("q","")+"%","%"+args.get("q","")+"%"))
     slots=rows("SELECT * FROM slot_details WHERE slot_date=? ORDER BY start_min",(date,))
+    selected = args.get("slot","")
+    templates = rows("SELECT * FROM time_slots ORDER BY start_min")
+    if selected and selected not in {t["code"] for t in templates}:
+        raise RuleError("Choose a valid time slot.",400)
+    remaining = {}
     available={}
     for s in slots:
         if availability(s) in ("Available","Places available"):
+            if selected == s["template"]:
+                remaining[s["resource_id"]] = s["capacity"]-s["used"]
             available[s["resource_id"]]=available.get(s["resource_id"],0)+1
-    return render_template("resources.html",items=items,available=available,date=date,moving=moving,**catalogues())
+    if args.get("available") == "1":
+        matches = remaining if selected else available
+        items = [r for r in items if r["id"] in matches]
+    return render_template("resources.html",selected=selected,remaining=remaining,templates=templates,items=items,available=available,date=date,moving=moving,**catalogues())
 
 
 @bp.get("/resources/<int:key>/slots")
@@ -166,7 +178,16 @@ def bookings():
     if resource_id:
         filters.append("s.resource_id=?")
         params.append(number(resource_id))
-    if val:=args.get("q"):
+    if args.get("pending") == "1":
+        moment = now()
+        filters.append("b.status_code='BOOKED' AND (s.slot_date>? OR (s.slot_date=? AND s.end_min>?))")
+        params.extend((moment.date().isoformat(),moment.date().isoformat(),moment.hour*60+moment.minute))
+    search = args.get("q","").strip()
+    digits = search.removeprefix("#")
+    if digits.isascii() and digits.isdecimal():
+        filters.append("b.id=?")
+        params.append(digits.lstrip("0") or "0")
+    elif val:=search:
         query="(s.resource_name LIKE ? OR s.resource_code LIKE ?"
         params.extend(["%"+val+"%"]*2)
         if g.user["role"]=="ADMIN":
@@ -182,8 +203,9 @@ def bookings():
                    s.end_min,u.display_name""" + source + """ ORDER BY s.slot_date DESC,s.start_min,b.id DESC
                    LIMIT 25 OFFSET ?""", (*params, 25*(page-1)))
     catalogue = rows("SELECT id, name, resource_code FROM resources ORDER BY name") if g.user["role"]=="ADMIN" else []
-    page_filters = {name: args[name] for name in ("q", "resource", "date", "template", "status") if args.get(name)}
-    return render_template("bookings.html", items=result, at=at, moment=now(), catalogue=catalogue,
+    page_filters = {name: args[name] for name in ("q", "resource", "date", "template", "status","pending") if args.get(name)}
+    owners = rows("SELECT id,user_code,display_name FROM users WHERE is_active=1 ORDER BY display_name") if g.user["role"]=="ADMIN" else []
+    return render_template("bookings.html", owners=owners,items=result, at=at, moment=now(), catalogue=catalogue,
                            page_filters=page_filters, return_filters={**page_filters, "page":page},
                            total=total, page=page, pages=pages)
 
@@ -197,16 +219,16 @@ def change(key,action):
         raise RuleError("Confirm the booking cancellation first.", 400)
     if action=="delete" and f.get("confirm")!="yes":
         raise RuleError("Confirm that this future booking was created in error.",400)
-    filters = {name: request.args[name] for name in ("q","resource","date","template","status","page") if request.args.get(name)}
+    filters = {name: request.args[name] for name in ("q","resource","date","template","status","pending","page") if request.args.get(name)}
     try:
-        op.change(g.user["id"],key,f.get("version"),action,f.get("target"))
+        op.change(g.user["id"],key,f.get("version"),action,f.get("target"),reason=f.get("reason"),owner_id=f.get("owner"))
     except RuleError as error:
         if action != "restore" or error.status != 409:
             raise
         message = "The original slot is full. The booking remains cancelled." if isinstance(error, op.SlotFull) else str(error)
         flash(f"Booking #{key}: {message}", "error-toast")
     else:
-        flash({"cancel":"Booking cancelled.","reschedule":"Booking rescheduled.","complete":"Completion recorded.",
+        flash({"edit":"Booking details updated.","cancel":"Booking cancelled.","reschedule":"Booking rescheduled.","complete":"Completion recorded.",
                "restore":f"Booking #{key} restored to its original slot.",
                "delete":"Erroneous booking deleted. The audit record was retained."}[action])
     return redirect(url_for(".bookings", **filters))
@@ -274,15 +296,21 @@ def schedule():
             flash(f"{n} new slots published.")
             return redirect(url_for(".schedule",date=f["start"],resource=f.getlist("resources")[0]))
         s=lookup("resource_slots",number(f.get("id")))
-        op.edit_slot(uid,s["id"],f.get("capacity"),int(f.get("is_open")=="1"),f.get("course") or None)
-        flash("Slot updated.")
+        try:
+            op.edit_slot(uid,s["id"],f.get("capacity"),int(f.get("is_open")=="1"),f.get("course") or None,
+                         version=number(f.get("version"),"schedule version"))
+        except op.StaleSchedule as error:
+            flash(str(error),"error-toast")
+        else:
+            flash("Slot updated.")
         return redirect(url_for(".schedule",date=s["slot_date"],resource=s["resource_id"]))
     date=selected_date()
     catalogue=rows("SELECT * FROM resources ORDER BY name")
     active=[r for r in catalogue if r["is_active"]]
     key=request.args.get("resource") or (active[0]["id"] if active else None)
-    slots=rows("SELECT * FROM slot_details WHERE slot_date=? AND resource_id=? ORDER BY start_min",(date,key))
-    return render_template("schedule.html",active=active,catalogue=catalogue,resource=str(key),date=date,slots=slots,
+    slots=rows("""SELECT s.*,t.code AS type_code FROM slot_details s JOIN resource_types t ON t.id=s.type_id
+               WHERE s.slot_date=? AND s.resource_id=? ORDER BY s.start_min""",(date,key))
+    return render_template("schedule.html",capacity_limit=capacity_limit,active=active,catalogue=catalogue,resource=str(key),date=date,slots=slots,
              templates=rows("SELECT * FROM time_slots ORDER BY start_min"),courses=rows("SELECT * FROM courses ORDER BY name"),
              at=at,moment=now())
 
@@ -305,6 +333,12 @@ def reports_page(upcoming):
     end = args.get("end") or (today+timedelta(days=41) if upcoming else today).isoformat()
     resource = args.get("resource", "")
     data = report(uid,start,end,args.get("type",""),args.get("dept",""),resource,upcoming=upcoming)
+    weekday_names = ("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday")
+    matrix = data["weekday_slots"]
+    day_totals = [sum(booked for booked,capacity in row) for row in matrix]
+    peak = max(day_totals)
+    busiest = [name for name,total in zip(weekday_names,day_totals) if peak and total==peak]
+    scale = max(booked for row in matrix for booked,capacity in row) or 1
     charts = report_charts(data)
     plot_data = [{key: chart[key] for key in ("kind","labels","series")} for chart in charts]
     catalogue = rows("SELECT id,name,location,resource_code FROM resources ORDER BY location,name")
@@ -313,4 +347,5 @@ def reports_page(upcoming):
     if other_url not in session.get("filters", {}):
         other_url = url_for(target, **{k:args[k] for k in ("type","dept","resource") if args.get(k)})
     return render_template("reports.html", charts=charts,plot_data=plot_data,start=start,end=end,upcoming=upcoming,
-                           other_url=other_url,catalogue=catalogue,**catalogues())
+                           other_url=other_url,catalogue=catalogue,weekday_slots=matrix,weekday_names=weekday_names,day_totals=day_totals,
+                           busiest=busiest,peak=peak,heat_scale=scale,**catalogues())

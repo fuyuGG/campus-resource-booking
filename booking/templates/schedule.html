@@ -7,7 +7,7 @@
 <div class="sectionhead"><h2>Edit a dated slot</h2></div><form class="filters compact"><label>Resource<select name="resource">{% for r in catalogue %}<option value="{{ r.id }}" {{ 'selected' if r.id|string==resource }}>{{ r.resource_code }} · {{ r.name }}</option>{% endfor %}</select></label><label>Date<input type="date" name="date" value="{{ date }}" required></label><button>Show schedule</button></form>
 {% for s in slots %}<article class="slot"><div><code>{{ s.template }}</code><h3>{{ hours(s.start_min) }}–{{ hours(s.end_min) }}</h3><small>{{ s.used }} reserved · {{ availability(s) }}</small></div>
 {% if at(s,'start_min')>moment and s.is_active %}<form class="inline" method="post">{{ token() }}<input type="hidden" name="id" value="{{ s.id }}">
-<label>Capacity<input class="narrow" type="number" min="1" required name="capacity" value="{{ s.capacity }}"></label>
+<input type="hidden" name="version" value="{{ s.version }}"><label>Capacity (max {{ capacity_limit(s.type_code) }})<input max="{{ capacity_limit(s.type_code) }}" class="narrow" type="number" min="1" required name="capacity" value="{{ s.capacity }}"></label>
 <label>Opening<select name="is_open"><option value="1" {{ 'selected' if s.is_open }}>Open</option><option value="0" {{ 'selected' if not s.is_open }}>Closed</option></select></label>
 <label>Teaching allocation<select name="course"><option value="">No teaching</option>{% for c in courses if c.is_active or c.id==s.course_id %}<option value="{{ c.id }}" {{ 'selected' if c.id==s.course_id }}>{{ c.course_code }}</option>{% endfor %}</select></label><button>Save {{ s.template }}</button></form>{% endif %}</article>
 {% else %}<p>No slots published for this resource on {{ date }}. Unpublished slots are closed.</p>{% endfor %}{% endblock %}

@@ -38,7 +38,7 @@ class AcceptanceTests(unittest.TestCase):
     def test_capacity_lifecycle(self):
         s=self.slot()
         self.assertEqual(availability(s),"Available")
-        keys=[op.book(uid,s["id"],"Academic help") for uid in (2,3,4,5)]
+        keys=[op.book(uid,s["id"],"Academic help") for uid in (2,3,7,8)]
         self.assertEqual(availability(self.slot()),"Full")
         with self.assertRaisesRegex(RuleError,"Full"):
             op.book(6,s["id"],"Coursework")

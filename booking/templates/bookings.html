@@ -1,13 +1,19 @@
 {% extends 'base.html' %}{% from 'forms.html' import token with context %}{% block title %}Bookings{% endblock %}
 {% block content %}<div class="intro"><span class="kicker">Reservations</span><h1>{{ 'All bookings' if user.role=='ADMIN' else 'My bookings' }}</h1><p>Search reservations and change upcoming bookings before their start time.</p></div>
-<form method="get" class="filters"><label>Search<input name="q" value="{{ request.args.get('q','') }}" placeholder="{{ 'Resource or member' if user.role=='ADMIN' else 'Resource name or code' }}"></label>
+<form method="get" class="filters"><label>Search<input name="q" value="{{ request.args.get('q','') }}" placeholder="{{ 'Booking ID, resource or member' if user.role=='ADMIN' else 'Booking ID or resource' }}"></label>
 {% if catalogue %}<label>Resource<select name="resource" aria-label="Resource"><option value="">All resources</option>{% for r in catalogue %}<option value="{{ r.id }}" {{ 'selected' if request.args.get('resource')==r.id|string }}>{{ r.name }} · {{ r.resource_code }}</option>{% endfor %}</select></label>{% endif %}<label>Date<input type="date" name="date" value="{{ request.args.get('date','') }}"></label><label>Slot<select name="template"><option value="">All slots</option>{% for n in range(1,7) %}{% set s='S'~n %}<option {{ 'selected' if request.args.get('template')==s }}>{{ s }}</option>{% endfor %}</select></label>
-<label>Status<select name="status" aria-label="Status"><option value="">All statuses</option>{% for s in ['BOOKED','CANCELLED','COMPLETED'] %}<option value="{{ s }}" {{ 'selected' if request.args.get('status')==s }}>{{ s|title }}</option>{% endfor %}</select></label><button>Search</button></form>
+{% if catalogue %}<label>Time scope<select name="pending"><option value="">All records</option><option value="1" {{ 'selected' if request.args.get('pending')=='1' }}>Unfinished and not ended</option></select></label>{% endif %}<label>Status<select name="status" aria-label="Status"><option value="">All statuses</option>{% for s in ['BOOKED','CANCELLED','COMPLETED'] %}<option value="{{ s }}" {{ 'selected' if request.args.get('status')==s }}>{{ s|title }}</option>{% endfor %}</select></label><button>Search</button></form>
 <div class="sectionhead"><h2>Booking records</h2><span>{{ total }} results</span></div>
 {% for b in items %}<article class="record"><div><span class="kicker">#{{ b.id }} · {{ b.resource_code }}</span><h3>{{ b.resource_name }}</h3>
 <p>{{ b.slot_date }} · {{ b.template }} · {{ hours(b.start_min) }}–{{ hours(b.end_min) }}</p><small>{{ b.reason_code }}{% if user.role=='ADMIN' %} · {{ b.display_name }}{% endif %}</small></div>
 <div class="actions"><span class="badge">{{ b.status_code|title }}</span>
 {% if b.status_code=='BOOKED' %}{% if at(b,'start_min')>moment %}
+<button type="button" class="quiet" data-open="booking-edit-{{ b.id }}">Edit booking</button>
+<dialog class="create-modal" id="booking-edit-{{ b.id }}" aria-labelledby="edit-title-{{ b.id }}"><div class="dialog-head"><h2 id="edit-title-{{ b.id }}">Edit booking #{{ b.id }}</h2><button type="button" class="quiet" data-close>Close</button></div>
+<form class="stack" action="{{ url_for('web.change',key=b.id,action='edit',**return_filters) }}" method="post">{{ token() }}<input type="hidden" name="version" value="{{ b.version }}">
+<label>Reason<select name="reason">{% for reason in reasons %}<option {{ 'selected' if reason==b.reason_code }}>{{ reason }}</option>{% endfor %}</select></label>
+{% if user.role=='ADMIN' %}<label>Booked for<select name="owner"><option value="{{ b.user_id }}" selected>{{ b.display_name }} (current)</option>{% for u in owners if u.id!=b.user_id %}<option value="{{ u.id }}" {{ 'selected' if u.id==b.user_id }}>{{ u.display_name }} · {{ u.user_code }}</option>{% endfor %}</select></label>{% endif %}
+<button>Save changes</button></form></dialog>
 <a href="{{ url_for('web.resources',move=b.id,version=b.version,date=b.slot_date) }}">Reschedule</a>
 <button class="quiet" type="button" popovertarget="cancel-{{ b.id }}">Cancel booking</button>
 <div class="popconfirm" id="cancel-{{ b.id }}" popover role="group" aria-label="Confirm booking cancellation">

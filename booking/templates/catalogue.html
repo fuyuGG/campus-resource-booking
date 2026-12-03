@@ -7,7 +7,7 @@
 <label>{{ noun|title }} code<input name="{{ code }}" maxlength="40" value="{{ item[code] if item else '' }}" required></label>
 <label>Name<input name="name" maxlength="160" value="{{ item.name if item else '' }}" required></label>
 <label>Owning department<select name="department_id" required>{% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if item and item.department_id==d.id }}>{{ d.name }}</option>{% endfor %}</select></label>
-{% if not course %}<label>Type<select name="type_id" data-capacity-source>{% for t in types %}<option value="{{ t.id }}" data-capacity="{{ t.default_capacity }}" {{ 'selected' if item and item.type_id==t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
+{% if not course %}<label>Type<select name="type_id" data-capacity-source>{% for t in types %}<option value="{{ t.id }}" data-limit="{{ capacity_limit(t.code) }}" data-capacity="{{ t.default_capacity }}" {{ 'selected' if item and item.type_id==t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
 <label>Location<input name="location" value="{{ item.location if item else '' }}" required></label>
 <label>Booking capacity<input type="number" min="1" name="booking_capacity" value="{{ item.booking_capacity if item else '' }}" placeholder="Type default"></label>
 <label class="wide">Description<textarea maxlength="1000" name="description">{{ item.description if item else '' }}</textarea></label>{% endif %}
@@ -40,7 +40,7 @@
 {% if retire %}<dialog open class="retire-modal" data-auto-open data-trigger="retire-{{ retire.id }}" aria-labelledby="retire-title">
 <h2 id="retire-title">Retire {{ retire.name }}?</h2>
 {% if unfinished %}<p>This resource has {{ unfinished }} unfinished booking{{ 's' if unfinished!=1 }}. Review them before retiring it.</p>
-<div class="inline"><a class="button" href="{{ url_for('web.admin_bookings',resource=retire.id,status='BOOKED') }}">View unfinished bookings</a><a href="{{ request.path }}" data-dismiss>Go back</a></div>
+<div class="inline"><a class="button" href="{{ url_for('web.admin_bookings',resource=retire.id,status='BOOKED',pending=1) }}">View unfinished bookings</a><a href="{{ request.path }}" data-dismiss>Go back</a></div>
 {% else %}<p>No unfinished bookings remain. A published resource will be disabled and its history retained. An unused listing will be deleted.</p>
 <form class="inline" method="post">{{ token() }}<input type="hidden" name="id" value="{{ retire.id }}"><button class="danger" name="action" value="retire">Confirm retirement</button><a href="{{ request.path }}" data-dismiss>Keep resource</a></form>{% endif %}</dialog>{% endif %}
 {% endblock %}

@@ -1,6 +1,9 @@
 for (const type of document.querySelectorAll("[data-capacity-source]")) {
   const capacity = type.form.elements.booking_capacity;
   const setDefault = () => { capacity.value = type.selectedOptions[0].dataset.capacity; };
+  const setLimit = () => { capacity.max = type.selectedOptions[0].dataset.limit; };
+  setLimit();
+  type.addEventListener("change", setLimit);
   if (!capacity.value) setDefault();
   type.addEventListener("change", setDefault);
 }

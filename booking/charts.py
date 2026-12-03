@@ -37,7 +37,14 @@ def report_charts(report):
         return "Peak: " + ", ".join(labels) + "." if labels else "No valid bookings in this period."
 
     distribution("Demand by time slot", "line", report["templates"], unit, peak_note(report["peak_templates"]))
-    distribution("Demand by date", "line", report["busy"], unit, peak_note(report["peak_days"]))
+    days = [d for d, _ in report["busy"]]
+    opened = report["daily_open"]
+    chart("Demand by date", "line", [d if opened[d] else d+" · Not open" for d in days],
+          [(unit,[n for _,n in report["busy"]]),
+           ("Open, unreserved",[opened[d]-n for d,n in report["busy"]]),
+           ("Unavailable published places",[report["daily_closed"][d] for d in days])],
+          "Unpublished slots have no recorded capacity. Teaching and closed slots count as unavailable.")
+    charts[-1]["detail"] = dict(name="Total open places",values=[opened[d] for d in days])
     distribution("Cancellations by date", "line", report["cancellations"], "Cancelled bookings",
                  "Grouped by the scheduled date of the cancelled booking.")
     groups = report["programmes"]
@@ -55,6 +62,7 @@ def report_charts(report):
     chart("Capacity flags by resource", "bar", labels,
           [(flag, [flags[k][flag] for k in labels]) for flag in ("Full", "Under 25%")],
           "Number of slots meeting each threshold.", "No slots met either threshold.")
+    charts[-1]["detail"] = dict(name="Total open slots",values=[report["open_slots"][k] for k in labels])
     charts[-1]["flag_rows"] = report["flags"]
     if not upcoming:
         return charts
