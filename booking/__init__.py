@@ -8,7 +8,8 @@ from flask import Flask, abort, g, redirect, render_template, request, session, 
 from werkzeug.exceptions import HTTPException
 
 from . import db as store
-from .rules import REASONS, RuleError, availability, hours
+from .operations import daily_places_used
+from .rules import DAILY_PLACE_LIMIT, REASONS, RuleError, availability, hours
 
 
 def create_app(config=None):
@@ -54,8 +55,11 @@ def create_app(config=None):
     @app.context_processor
     def common():
         session.setdefault("csrf",secrets.token_urlsafe(32))
-        return dict(user=getattr(g,"user",None),csrf=session["csrf"],hours=hours,availability=availability,
-                    reasons=REASONS,today=store.now().date().isoformat())
+        user = g.get("user")
+        today = store.now().date().isoformat()
+        return dict(user=user,csrf=session["csrf"],hours=hours,availability=availability,reasons=REASONS,
+                    today=today,daily_used=daily_places_used(user["id"], today) if user else 0,
+                    daily_limit=DAILY_PLACE_LIMIT)
 
     def render_error(message, status):
         return render_template("error.html",message=message,status=status),status

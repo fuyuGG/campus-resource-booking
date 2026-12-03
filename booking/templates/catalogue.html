@@ -10,6 +10,14 @@
 {% if not course %}<label>Type<select name="type_id" data-capacity-source>{% for t in types %}<option value="{{ t.id }}" data-limit="{{ capacity_limit(t.code) }}" data-capacity="{{ t.default_capacity }}" {{ 'selected' if item and item.type_id==t.id }}>{{ t.name }}</option>{% endfor %}</select></label>
 <label>Location<input name="location" value="{{ item.location if item else '' }}" required></label>
 <label>Booking capacity<input type="number" min="1" name="booking_capacity" value="{{ item.booking_capacity if item else '' }}" placeholder="Type default"></label>
+{% set allowed = scopes.get(item.id, []) if item else [] %}
+<fieldset class="wide" data-booking-scope>
+<legend>Booking eligibility</legend>
+<input type="hidden" name="booking_scope" value="1">
+<p>Choose All, or allow only students from one or more selected departments.</p>
+<label class="check"><input type="checkbox" name="allowed_departments" value="ALL" {{ 'checked' if not allowed }}>All</label>
+{% for d in departments %}<label class="check"><input type="checkbox" name="allowed_departments" value="{{ d.id }}" {{ 'checked' if d.id in allowed }}>{{ d.name }}</label>{% endfor %}
+</fieldset>
 <label class="wide">Description<textarea maxlength="1000" name="description">{{ item.description if item else '' }}</textarea></label>{% endif %}
 <div class="wide"><button>{{ 'Save changes' if item else 'Add '~noun }}</button></div></form>
 {% endmacro %}

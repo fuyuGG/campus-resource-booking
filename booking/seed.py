@@ -9,6 +9,7 @@ def seed():
     with write() as c:
         if c.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             expand_demo(c)
+            fill_demo_profiles(c)
             return
         c.executemany("INSERT INTO departments VALUES(?,?,?)", [
             (1,"WMG","Warwick Manufacturing Group"),(2,"LIB","Library Services"),(3,"CSC","Computer Science")])
@@ -28,7 +29,8 @@ def seed():
             (4,"WMG-E07","Portable Data Logger",4,1,"Equipment Desk · Ground floor","One individually numbered unit for collection.",1),
             (5,"WMG-H01","Python Study Clinic",5,1,"Learning Hub · H01","Tutor-led small-group support. Each reservation covers one participant.",4)])
         c.execute("INSERT INTO courses VALUES(1,'WM9QF-15','Programming for Artificial Intelligence',1,1)")
-        c.executemany("INSERT INTO users VALUES(?,?,?,?,?,?,?,1)", [
+        c.executemany("""INSERT INTO users(id,user_code,display_name,person_type,role,department_id,programme_id)
+                         VALUES(?,?,?,?,?,?,?)""", [
             (1,"DEMO-ADMIN","Alex Morgan","STAFF","ADMIN",1,None),
             (2,"DEMO-STUDENT","Sam Lee","STUDENT","MEMBER",1,1),
             (3,"DEMO-STAFF","Robin Shah","STAFF","MEMBER",3,None),
@@ -59,3 +61,32 @@ def seed():
                     if offset==1 and t==1 and r in (1,3):
                         reserve(s,4 if r==1 else 5,"BOOKED",ts)
         expand_demo(c)
+        fill_demo_profiles(c)
+
+
+def fill_demo_profiles(conn):
+    """Fill missing demo fields while preserving existing identifiers and contacts."""
+    people = conn.execute("SELECT id,campus_id,email FROM users ORDER BY id").fetchall()
+    used_ids = {person["campus_id"].lower() for person in people if person["campus_id"]}
+    used_emails = {person["email"].lower() for person in people if person["email"]}
+    next_id = 1000000
+    for person in people:
+        campus_id, email = person["campus_id"], person["email"]
+        if campus_id and email:
+            continue
+        if not campus_id:
+            while f"u{next_id:07d}" in used_ids:
+                next_id += 1
+            if next_id > 9999999:
+                raise RuntimeError("No demo campus IDs are available.")
+            campus_id = f"u{next_id:07d}"
+            used_ids.add(campus_id)
+        if not email:
+            base = f"campus-user-{person['id']}"
+            email = f"{base}@example.invalid"
+            suffix = 2
+            while email in used_emails:
+                email = f"{base}-{suffix}@example.invalid"
+                suffix += 1
+            used_emails.add(email)
+        conn.execute("UPDATE users SET campus_id=?,email=? WHERE id=?", (campus_id,email,person["id"]))

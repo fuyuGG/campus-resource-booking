@@ -3,6 +3,7 @@ from datetime import datetime, time, timedelta, timezone
 from random import Random
 
 from .db import LONDON, now, stamp
+from .rules import DAILY_PLACE_LIMIT
 
 # Keep the original record IDs so existing schedules and bookings retain their links.
 REPLACEMENTS = [
@@ -54,6 +55,7 @@ def expand_demo(conn):
     rng = Random(94415)
     moment = now()
     occupied = {}
+    daily_places = {}
     for code, name, kind, department, location, description, capacity in EXTRA:
         cur = conn.execute("""INSERT INTO resources(resource_code,name,type_id,department_id,location,description,booking_capacity)
             VALUES(?,?,?,?,?,?,?) ON CONFLICT(resource_code) DO NOTHING""",
@@ -80,13 +82,17 @@ def expand_demo(conn):
                     continue
                 active = "COMPLETED" if start + timedelta(hours=2) <= moment else "BOOKED"
                 busy = occupied.setdefault((date,template),set())
-                available = [person for person in people if person[0] not in busy]
+                available = [person for person in people if person[0] not in busy
+                             and (active != "BOOKED" or daily_places.get((date, person[0]), 0) < DAILY_PLACE_LIMIT)]
                 count = rng.randint(0, min(len(available), capacity))
                 cancelled = int(rng.random() < 0.32 and count < len(available))
                 selected = rng.sample(available, count + cancelled)
                 busy.update(uid for uid, _ in selected[:count])
                 for index, (uid, programme) in enumerate(selected):
                     status = "CANCELLED" if index >= count else active
+                    if status == "BOOKED":
+                        daily_key = (date, uid)
+                        daily_places[daily_key] = daily_places.get(daily_key, 0) + 1
                     created = min(start - timedelta(days=rng.randint(1, 7)), moment - timedelta(days=1))
                     updated = start + timedelta(hours=2) if status == "COMPLETED" else created
                     if status == "CANCELLED":

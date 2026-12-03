@@ -34,6 +34,12 @@ def close(_error=None):
 def init():
     db().executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
     with write() as conn:
+        user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+        if "campus_id" not in user_columns:
+            conn.execute("ALTER TABLE users ADD COLUMN campus_id TEXT")
+        if "email" not in user_columns:
+            conn.execute("ALTER TABLE users ADD COLUMN email TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS user_campus_id ON users(campus_id COLLATE NOCASE) WHERE campus_id <> ''")
         if "version" not in {r["name"] for r in conn.execute("PRAGMA table_info(resource_slots)")}:
             conn.execute("ALTER TABLE resource_slots ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
 

@@ -2,6 +2,8 @@ from datetime import date, datetime, time, timedelta
 
 from .db import LONDON, now, one
 
+DAILY_PLACE_LIMIT = 3
+
 REASONS = ("Individual study", "Group discussion", "Coursework", "Academic help", "Other")
 
 
@@ -78,6 +80,11 @@ def lookup(table, key):
     if row is None:
         raise RuleError("This record could not be found.", 404)
     return row
+
+
+def can_book_resource(owner, departments):
+    """An empty department list means the resource is open to everyone."""
+    return not departments or (owner["person_type"] == "STUDENT" and owner["department_id"] in departments)
 
 
 def identity(user_id, admin=False):

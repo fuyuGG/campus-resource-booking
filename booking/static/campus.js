@@ -8,6 +8,18 @@ for (const type of document.querySelectorAll("[data-capacity-source]")) {
   type.addEventListener("change", setDefault);
 }
 
+for (const scope of document.querySelectorAll("[data-booking-scope]")) {
+  const all = scope.querySelector('[value="ALL"]');
+  const departments = scope.querySelectorAll('input:not([value="ALL"])');
+  scope.addEventListener("change", event => {
+    if (event.target === all && all.checked) {
+      for (const department of departments) department.checked = false;
+    } else if (event.target !== all && event.target.checked) {
+      all.checked = false;
+    }
+  });
+}
+
 // Apply navigation filters only. Editing a booking, resource or schedule always requires a save.
 for (const form of document.querySelectorAll("form.filters")) {
   if (form.method.toLowerCase() !== "get") continue;

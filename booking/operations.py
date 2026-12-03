@@ -1,10 +1,13 @@
 from datetime import timedelta
 
-from .db import audit, db, now, one, stamp, write
-from .rules import REASONS, RuleError, at, availability, dates, hours, capacity_limit, identity, lookup, number, required
+from .db import audit, db, now, one, rows, stamp, write
+from .rules import (
+    DAILY_PLACE_LIMIT, REASONS, RuleError, at, availability, can_book_resource,
+    capacity_limit, dates, hours, identity, lookup, number, required,
+)
 
 
-def save_resource(actor_id, data, key=None):
+def save_resource(actor_id, data, key=None, *, allowed_departments=None):
     with write() as conn:
         actor = identity(actor_id, admin=True)
         old = lookup("resources", key) if key else None
@@ -26,6 +29,16 @@ def save_resource(actor_id, data, key=None):
         else:
             key = conn.execute("""INSERT INTO resources(resource_code,name,type_id,department_id,location,description,
                                booking_capacity) VALUES(?,?,?,?,?,?,?)""", values).lastrowid
+        if allowed_departments is not None:
+            selections = set(allowed_departments)
+            if not selections or ("ALL" in selections and selections != {"ALL"}):
+                raise RuleError("Select All or one or more eligible departments.", 400)
+            department_ids = set() if selections == {"ALL"} else {
+                lookup("departments", number(selection, "department"))["id"] for selection in selections
+            }
+            conn.execute("DELETE FROM resource_booking_departments WHERE resource_id=?", (key,))
+            conn.executemany("""INSERT INTO resource_booking_departments(resource_id,department_id)
+                             VALUES(?,?)""", [(key, department_id) for department_id in sorted(department_ids)])
         audit(actor, "SAVE", "resource", key)
         return key
 
@@ -188,9 +201,26 @@ def check_overlap(s, uid, exclude=0):
                         f"{hours(conflict['start_min'])}–{hours(conflict['end_min'])}.")
 
 
-def check_place(slot_id, uid, exclude=0):
+def daily_places_used(user_id, date, exclude=0):
+    return one("""SELECT count(*) FROM bookings b JOIN resource_slots s ON s.id=b.resource_slot_id
+        WHERE b.user_id=? AND b.id<>? AND s.slot_date=? AND b.status_code IN ('BOOKED','COMPLETED')""",
+        (user_id, exclude, date))[0]
+
+
+def check_owner_rules(slot, owner, exclude=0):
+    departments = {row[0] for row in rows(
+        "SELECT department_id FROM resource_booking_departments WHERE resource_id=?", (slot["resource_id"],))}
+    if not can_book_resource(owner, departments):
+        raise RuleError(f"{slot['resource_name']} is restricted to students from its eligible departments.")
+    check_overlap(slot, owner["id"], exclude)
+    if daily_places_used(owner["id"], slot["slot_date"], exclude) >= DAILY_PLACE_LIMIT:
+        raise RuleError(f"This member can reserve at most {DAILY_PLACE_LIMIT} places per day "
+                        f"across all resources ({slot['slot_date']}).")
+
+
+def check_place(slot_id, owner, exclude=0):
     s = lookup("slot_details", slot_id)
-    check_overlap(s, uid, exclude)
+    check_owner_rules(s, owner, exclude)
     state = availability(s)
     if state == "Full":
         raise SlotFull("That slot cannot be booked (Full).")
@@ -206,7 +236,7 @@ def book(actor_id, slot_id, reason, owner_id=None):
             raise RuleError("Members can only book for themselves.", 403)
         if reason not in REASONS:
             raise RuleError("Choose a booking reason.", 400)
-        check_place(slot_id, owner["id"])
+        check_place(slot_id, owner)
         ts = stamp()
         key = conn.execute("""INSERT INTO bookings(resource_slot_id,user_id,created_by_user_id,programme_id_at_booking,
             status_code,reason_code,created_at_utc,updated_at_utc) VALUES(?,?,?,?,'BOOKED',?,?,?)""",
@@ -226,8 +256,7 @@ def change(actor_id, key, version, action, target=None, *, reason=None, owner_id
         if action == "restore":
             if b["status_code"] != "CANCELLED":
                 raise RuleError("Only a cancelled booking can be restored.")
-            identity(b["user_id"])
-            check_place(b["resource_slot_id"], b["user_id"])
+            check_place(b["resource_slot_id"], identity(b["user_id"]), key)
             conn.execute("""UPDATE bookings SET status_code='BOOKED', cancelled_at_utc=NULL,
                          updated_at_utc=?, version=version+1 WHERE id=?""", (stamp(), key))
             audit(actor, "RESTORE", "booking", key)
@@ -250,7 +279,7 @@ def change(actor_id, key, version, action, target=None, *, reason=None, owner_id
                 target = number(target, "target slot")
                 if target == s["id"]:
                     return
-                check_place(target, b["user_id"], key)
+                check_place(target, identity(b["user_id"]), key)
                 conn.execute("UPDATE bookings SET resource_slot_id=?,updated_at_utc=?,version=version+1 WHERE id=?", (target,ts,key))
             elif action == "edit":
                 if reason not in REASONS:
@@ -261,7 +290,7 @@ def change(actor_id, key, version, action, target=None, *, reason=None, owner_id
                 programme = b["programme_id_at_booking"]
                 if uid != b["user_id"]:
                     owner = identity(uid)
-                    check_overlap(s, uid, key)
+                    check_owner_rules(s, owner, key)
                     programme = owner["programme_id"]
                 conn.execute("""INSERT INTO booking_edits(booking_id,actor_id,old_owner,new_owner,old_reason,new_reason,changed_at)
                                 VALUES(?,?,?,?,?,?,?)""",(key,actor_id,b["user_id"],uid,b["reason_code"],reason,ts))

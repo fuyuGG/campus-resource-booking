@@ -48,6 +48,12 @@ Choose **Student**, **Staff** or **Administrator** on the start page. Students a
 
 Members may hold only one valid reservation across resources at any instant. Adjacent slots can be booked. Administrators check the member's schedule when booking on their behalf, moving, restoring or reassigning a booking. Existing records are retained. Before the start, members can edit the reason and administrators can correct the owner. Changes record the previous and new owner and reason. Enter a booking number with or without # to search by exact ID.
 
+Each booking reserves one place. A person can hold up to three booked or completed places on the same campus date across all resources. Cancellation frees a place in this daily allowance. The limit follows the booking owner when an administrator books, restores, moves or transfers a booking. Existing bookings are retained.
+
+In **All bookings**, administrators can see the booking owner's name, email, campus ID, department and programme. Search accepts names, emails and campus IDs, and the department and programme filters can be combined. Missing demo profiles receive a unique ID in the form u followed by seven digits and an example.invalid email address.
+
+In **Resources**, set **Booking eligibility** to **All** or select one or more departments. A restricted resource is bookable only by students in those departments. Administrators can book on behalf of an eligible student. Existing resources start at All, and changing eligibility preserves existing bookings.
+
 Retirement leaves ended bookings and historical demand intact. Study rooms and labs have a ceiling of 200 places per slot, academic support 20, and exclusive resources one. A schedule form checks its version before saving. The directory supports date, time and available-place filters. Daily reports distinguish open unreserved places from unavailable published capacity and mark days without opening. The weekday/time-slot matrix shows reserved and open places on one reporting snapshot.
 
 Each resource has a unique code. Daily slots are S1 09:00–11:00, S2 11:00–13:00, S3 14:00–16:00, S4 16:00–18:00, S5 18:00–20:00 and S6 20:00–22:00. The lunch interval has no template. Publication copies the resource's current capacity to the dated slot. An unpublished slot is closed.

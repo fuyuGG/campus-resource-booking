@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS resources (
  location TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', booking_capacity INTEGER NOT NULL CHECK(booking_capacity>0),
  is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1))
 );
+CREATE TABLE IF NOT EXISTS resource_booking_departments (
+ resource_id INTEGER NOT NULL REFERENCES resources ON DELETE CASCADE,
+ department_id INTEGER NOT NULL REFERENCES departments,
+ PRIMARY KEY(resource_id,department_id)
+);
 CREATE TABLE IF NOT EXISTS courses (
  id INTEGER PRIMARY KEY AUTOINCREMENT, course_code TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
  department_id INTEGER NOT NULL REFERENCES departments, is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1))
@@ -26,6 +31,7 @@ CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY, user_code TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL,
  person_type TEXT NOT NULL CHECK(person_type IN ('STAFF','STUDENT')), role TEXT NOT NULL CHECK(role IN ('MEMBER','ADMIN')),
  department_id INTEGER NOT NULL REFERENCES departments, programme_id INTEGER REFERENCES programmes,
+ campus_id TEXT, email TEXT,
  is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS resource_slots (
